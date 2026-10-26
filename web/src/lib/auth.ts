@@ -1,10 +1,9 @@
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { nextCookies } from "better-auth/next-js";
+import { magicLink } from "better-auth/plugins";
 import { db, schema } from "@/db";
-
-const devPassword =
-  process.env.NODE_ENV !== "production" || process.env.ALLOW_DEV_PASSWORD_LOGIN === "1";
+import { sendEmail } from "@/lib/server/email";
 
 const socialProviders: Record<string, { clientId: string; clientSecret: string }> = {};
 if (process.env.GITHUB_CLIENT_ID && process.env.GITHUB_CLIENT_SECRET) {
@@ -32,8 +31,37 @@ export const auth = betterAuth({
       verification: schema.verification,
     },
   }),
-  emailAndPassword: { enabled: devPassword },
+  emailAndPassword: {
+    enabled: true,
+    minPasswordLength: 8,
+    // Email ownership must be proven before a password account can sign in. This also stops
+    // someone pre-registering your email and then inheriting your GitHub sign-in via linking.
+    requireEmailVerification: true,
+    revokeSessionsOnPasswordReset: true,
+    sendResetPassword: async ({ user, url }) => {
+      await sendEmail({
+        to: user.email,
+        subject: "Reset your Tally password",
+        text: `Someone (hopefully you) asked to reset the password for ${user.email}.\n\nReset it here (valid for 1 hour):\n${url}\n\nIf this wasn't you, ignore this email. Your password is unchanged.`,
+      });
+    },
+  },
+  emailVerification: {
+    sendOnSignUp: true,
+    sendOnSignIn: true,
+    autoSignInAfterVerification: true,
+    sendVerificationEmail: async ({ user, url }) => {
+      await sendEmail({
+        to: user.email,
+        subject: "Confirm your email for Tally",
+        text: `Confirm ${user.email} to finish setting up your Tally account:\n${url}\n\nIf you didn't sign up, ignore this email.`,
+      });
+    },
+  },
   socialProviders,
+  account: {
+    accountLinking: { enabled: true, trustedProviders: ["github", "google"] },
+  },
   user: {
     additionalFields: {
       plan: { type: "string", required: false, defaultValue: "free", input: false },
@@ -46,8 +74,20 @@ export const auth = betterAuth({
       ? [`https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`]
       : []),
   ],
-  plugins: [nextCookies()],
+  plugins: [
+    magicLink({
+      expiresIn: 60 * 10,
+      sendMagicLink: async ({ email, url }) => {
+        await sendEmail({
+          to: email,
+          subject: "Your Tally sign-in link",
+          text: `Click to sign in to Tally (valid for 10 minutes, works once):\n${url}\n\nIf you didn't ask for this, ignore this email.`,
+        });
+      },
+    }),
+    nextCookies(), // must stay last
+  ],
 });
 
+/** Social providers that are configured (GitHub today). Magic link + password are always on. */
 export const enabledSocialProviders = Object.keys(socialProviders);
-export const devPasswordLogin = devPassword;

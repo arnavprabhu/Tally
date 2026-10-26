@@ -19,23 +19,33 @@ const ICONS: Record<string, React.ReactNode> = {
 
 const NAMES: Record<string, string> = { github: "GitHub", google: "Google" };
 
-export function LoginForm({
-  providers,
-  devPassword,
-  next,
-}: {
-  providers: string[];
-  devPassword: boolean;
-  next: string;
-}) {
+type Notice = { tag: string; text: string };
+
+function Divider({ label }: { label: string }) {
+  return (
+    <div className="flex items-center gap-3" aria-hidden="true">
+      <span className="h-[2px] flex-1 bg-fg" />
+      <span className="label">{label}</span>
+      <span className="h-[2px] flex-1 bg-fg" />
+    </div>
+  );
+}
+
+export function LoginForm({ providers, next }: { providers: string[]; next: string }) {
   const router = useRouter();
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [mode, setMode] = useState<"in" | "up">("in");
+  const [notice, setNotice] = useState<Notice | null>(null);
+  const [mode, setMode] = useState<"in" | "up" | "forgot">("in");
+
+  function start(key: string) {
+    setError(null);
+    setNotice(null);
+    setBusy(key);
+  }
 
   async function social(p: string) {
-    setError(null);
-    setBusy(p);
+    start(p);
     const { error } = await authClient.signIn.social({ provider: p, callbackURL: next });
     if (error) {
       setError(error.message ?? "Sign-in failed");
@@ -43,22 +53,53 @@ export function LoginForm({
     }
   }
 
-  async function onEmail(e: React.FormEvent<HTMLFormElement>) {
+  async function onMagic(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    setError(null);
-    setBusy("email");
+    const email = String(new FormData(e.currentTarget).get("email") ?? "").trim();
+    start("magic");
+    const { error } = await authClient.signIn.magicLink({
+      email,
+      callbackURL: next,
+      newUserCallbackURL: next,
+      errorCallbackURL: "/login?error=link",
+    });
+    setBusy(null);
+    if (error) return setError(error.message ?? "Could not send the link");
+    setNotice({ tag: "SENT", text: `Check ${email}. The sign-in link works once and expires in 10 minutes.` });
+  }
+
+  async function onPassword(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
     const fd = new FormData(e.currentTarget);
     const email = String(fd.get("email") ?? "").trim();
     const password = String(fd.get("password") ?? "");
     const name = String(fd.get("name") ?? "").trim() || email.split("@")[0];
-    const res =
-      mode === "up"
-        ? await authClient.signUp.email({ email, password, name, callbackURL: next })
-        : await authClient.signIn.email({ email, password, callbackURL: next });
-    if (res.error) {
-      setError(res.error.message ?? "Something went wrong");
+    start("password");
+
+    if (mode === "forgot") {
+      const { error } = await authClient.requestPasswordReset({ email, redirectTo: "/reset-password" });
       setBusy(null);
+      if (error) return setError(error.message ?? "Could not send the reset email");
+      setNotice({ tag: "SENT", text: `If ${email} has a Tally password, a reset link is on its way.` });
       return;
+    }
+
+    if (mode === "up") {
+      const { error } = await authClient.signUp.email({ email, password, name, callbackURL: next });
+      setBusy(null);
+      if (error) return setError(error.message ?? "Could not create the account");
+      setNotice({ tag: "VERIFY", text: `Account created. Confirm it from the email we sent to ${email}, then you're in.` });
+      return;
+    }
+
+    const { error } = await authClient.signIn.email({ email, password, callbackURL: next });
+    if (error) {
+      setBusy(null);
+      if (error.status === 403) {
+        setNotice({ tag: "VERIFY", text: `Confirm your email first. We just re-sent the link to ${email}.` });
+        return;
+      }
+      return setError(error.message ?? "Wrong email or password");
     }
     router.replace(next);
     router.refresh();
@@ -66,7 +107,8 @@ export function LoginForm({
 
   return (
     <div className="grid gap-6">
-      {providers.length > 0 ? (
+      {/* 1. social */}
+      {providers.length > 0 && (
         <div className="grid gap-3">
           {providers.map((p) => (
             <button
@@ -84,38 +126,47 @@ export function LoginForm({
             </button>
           ))}
         </div>
-      ) : (
-        !devPassword && (
-          <p className="panel-flat hatch-faint p-4 font-mono text-sm">
-            No sign-in providers are configured. Set GITHUB_CLIENT_ID/SECRET or GOOGLE_CLIENT_ID/SECRET.
-          </p>
-        )
       )}
 
-      {devPassword && (
-        <div className="panel-flat">
-          <div className="panel-head">
-            <span className="label">Email · dev only</span>
-            <div className="seg" role="group" aria-label="Email mode">
-              <button type="button" aria-pressed={mode === "in"} onClick={() => setMode("in")}>
-                Sign in
-              </button>
-              <button type="button" aria-pressed={mode === "up"} onClick={() => setMode("up")}>
-                Sign up
-              </button>
-            </div>
+      {/* 2. magic link */}
+      {providers.length > 0 && <Divider label="or email me a link" />}
+      <form onSubmit={onMagic} className="grid gap-3">
+        <label className="grid gap-1">
+          <span className="label">Email</span>
+          <input className="input" name="email" type="email" required autoComplete="email" placeholder="you@example.com" />
+        </label>
+        <button type="submit" className="btn w-full !justify-between" disabled={busy !== null}>
+          <span>{busy === "magic" ? "Sending…" : "Send magic link"}</span>
+          <span aria-hidden="true">→</span>
+        </button>
+      </form>
+
+      {/* 3. email + password */}
+      <Divider label="or use a password" />
+      <div className="panel-flat">
+        <div className="panel-head">
+          <span className="label">{mode === "forgot" ? "Reset password" : "Password"}</span>
+          <div className="seg" role="group" aria-label="Password mode">
+            <button type="button" aria-pressed={mode === "in"} onClick={() => setMode("in")}>
+              Sign in
+            </button>
+            <button type="button" aria-pressed={mode === "up"} onClick={() => setMode("up")}>
+              Sign up
+            </button>
           </div>
-          <form onSubmit={onEmail} className="p-4 grid gap-3">
-            {mode === "up" && (
-              <label className="grid gap-1">
-                <span className="label">Name</span>
-                <input className="input" name="name" autoComplete="name" placeholder="Ada Lovelace" />
-              </label>
-            )}
+        </div>
+        <form onSubmit={onPassword} className="p-4 grid gap-3">
+          {mode === "up" && (
             <label className="grid gap-1">
-              <span className="label">Email</span>
-              <input className="input" name="email" type="email" required autoComplete="email" placeholder="you@example.com" />
+              <span className="label">Name</span>
+              <input className="input" name="name" autoComplete="name" placeholder="Ada Lovelace" />
             </label>
+          )}
+          <label className="grid gap-1">
+            <span className="label">Email</span>
+            <input className="input" name="email" type="email" required autoComplete="email" placeholder="you@example.com" />
+          </label>
+          {mode !== "forgot" && (
             <label className="grid gap-1">
               <span className="label">Password</span>
               <input
@@ -127,13 +178,31 @@ export function LoginForm({
                 autoComplete={mode === "up" ? "new-password" : "current-password"}
               />
             </label>
-            <button type="submit" className="btn w-full mt-1" disabled={busy !== null}>
-              {busy === "email" ? "Working…" : mode === "up" ? "Create account" : "Sign in"}
-            </button>
-          </form>
-        </div>
-      )}
+          )}
+          <button type="submit" className="btn w-full mt-1" disabled={busy !== null}>
+            {busy === "password"
+              ? "Working…"
+              : mode === "up"
+                ? "Create account"
+                : mode === "forgot"
+                  ? "Email me a reset link"
+                  : "Sign in"}
+          </button>
+          <button
+            type="button"
+            className="link font-mono text-xs justify-self-start"
+            onClick={() => setMode(mode === "forgot" ? "in" : "forgot")}
+          >
+            {mode === "forgot" ? "← Back to sign in" : "Forgot password?"}
+          </button>
+        </form>
+      </div>
 
+      {notice && (
+        <p role="status" className="border-2 border-fg p-3 font-mono text-sm flex gap-2">
+          <span className="inv px-1 font-bold">{notice.tag}</span> {notice.text}
+        </p>
+      )}
       {error && (
         <p role="alert" className="border-2 border-fg p-3 font-mono text-sm flex gap-2">
           <span className="inv px-1 font-bold">ERR</span> {error}

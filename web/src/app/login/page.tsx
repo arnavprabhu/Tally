@@ -3,7 +3,7 @@ import { maybeUser } from "@/lib/data/auth";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
-import { devPasswordLogin, enabledSocialProviders } from "@/lib/auth";
+import { enabledSocialProviders } from "@/lib/auth";
 import { SiteHeader } from "@/components/site-chrome";
 import { LoginForm } from "./login-form";
 
@@ -21,6 +21,7 @@ async function LoginInner({ searchParams }: { searchParams: PageProps<"/login">[
   const user = await maybeUser();
   if (user) redirect(next);
   const isDevice = next.startsWith("/device");
+  const linkError = Boolean(sp.error);
   return (
     <>
       {isDevice && (
@@ -29,7 +30,12 @@ async function LoginInner({ searchParams }: { searchParams: PageProps<"/login">[
           Sign in to approve the machine running <code>tally login</code>.
         </p>
       )}
-      <LoginForm providers={enabledSocialProviders} devPassword={devPasswordLogin} next={next} />
+      {linkError && (
+        <p role="alert" className="border-2 border-fg p-3 font-mono text-sm mb-6 flex gap-2">
+          <span className="inv px-1 font-bold">ERR</span> That link is invalid or expired. Request a new one.
+        </p>
+      )}
+      <LoginForm providers={enabledSocialProviders} next={next} />
     </>
   );
 }

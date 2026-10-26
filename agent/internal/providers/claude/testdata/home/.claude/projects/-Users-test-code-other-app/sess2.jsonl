@@ -1,0 +1,2 @@
+{"type":"assistant","sessionId":"s2","requestId":"req_9","timestamp":"2026-10-21T08:15:00Z","message":{"id":"msg_9","model":"anthropic.claude-haiku-4-5-20251001-v1:0","stop_reason":"end_turn","usage":{"input_tokens":20,"output_tokens":30}}}
+{"type":"assistant","sessionId":"s2","requestId":"req_2","timestamp":"2026-10-20T11:30:00.000Z","isSidechain":true,"message":{"id":"msg_2","model":"claude-opus-4-5-20251101","stop_reason":"tool_use","usage":{"input_tokens":3,"output_tokens":7,"cache_creation_input_tokens":2000,"cache_read_input_tokens":0}}}

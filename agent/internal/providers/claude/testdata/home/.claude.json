@@ -1,0 +1,16 @@
+{
+  "numStartups": 3,
+  "lastReleaseNotesSeen": "2.0.99",
+  "oauthAccount": {
+    "accountUuid": "00000000-0000-0000-0000-000000000001",
+    "emailAddress": "test.user@example.com",
+    "organizationName": "Example Org",
+    "organizationType": "claude_max",
+    "organizationRateLimitTier": "default_claude_max_20x",
+    "billingType": "stripe_subscription"
+  },
+  "projects": {
+    "/Users/test/code/myapp": {"history": []},
+    "/Users/test/code/other-app": {"history": []}
+  }
+}

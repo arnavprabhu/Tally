@@ -116,7 +116,10 @@ export async function getLimitHistory(userId: string, days = 7): Promise<Map<str
     .limit(20000);
   const out = new Map<string, HistoryPoint[]>();
   for (const r of rows) {
-    const v = pct(r.usedPercent, r.used, r.limit, r.unit) ?? (r.unit === "credits" ? r.used : null);
+    // Percent windows → %, balances (used=null, limit=remaining) → remaining, credits → used.
+    const v =
+      pct(r.usedPercent, r.used, r.limit, r.unit) ??
+      (r.used == null && r.limit != null ? r.limit : r.unit === "credits" ? r.used : null);
     if (v == null) continue;
     const k = limitKey(r.provider, r.accountKey, r.window);
     let a = out.get(k);

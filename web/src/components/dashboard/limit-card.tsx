@@ -3,7 +3,17 @@ import { Countdown } from "@/components/countdown";
 import { fmtInt, fmtUsd, providerName } from "@/lib/data/format";
 import type { LimitItem } from "@/lib/data/limits";
 
+/** `used=null` + `limit` set means "balance left" (no known total). */
+export function isBalance(l: LimitItem): boolean {
+  return l.usedPercent == null && l.used == null && l.limit != null;
+}
+
+function money(l: LimitItem, n: number | null) {
+  return l.unit === "usd" ? fmtUsd(n) : `${fmtInt(n)} ${l.unit === "credits" ? "cr" : l.unit === "requests" ? "req" : l.unit === "tokens" ? "tok" : ""}`.trim();
+}
+
 export function limitValueText(l: LimitItem): string {
+  if (isBalance(l)) return `${money(l, l.limit)} left`;
   if (l.unit === "usd" && (l.used != null || l.limit != null))
     return `${fmtUsd(l.used)}${l.limit != null ? ` / ${fmtUsd(l.limit)}` : ""}`;
   if (l.unit === "credits" && l.used != null) return `${fmtInt(l.used)}${l.limit != null ? ` / ${fmtInt(l.limit)}` : ""} cr`;
@@ -30,14 +40,18 @@ export function LimitCard({ l, showAccount = true }: { l: LimitItem; showAccount
             </p>
           )}
         </div>
-        <span className={`font-mono text-3xl font-extrabold leading-none tabular-nums ${p != null && p >= 100 ? "inv px-1" : ""}`}>
-          {p != null ? Math.round(p) : "—"}
-          <span className="text-base">{p != null ? "%" : ""}</span>
-        </span>
+        {isBalance(l) ? (
+          <span className="font-mono text-2xl font-extrabold leading-none tabular-nums">{money(l, l.limit)}</span>
+        ) : (
+          <span className={`font-mono text-3xl font-extrabold leading-none tabular-nums ${p != null && p >= 100 ? "inv px-1" : ""}`}>
+            {p != null ? Math.round(p) : "—"}
+            <span className="text-base">{p != null ? "%" : ""}</span>
+          </span>
+        )}
       </div>
       <Meter percent={p} label={`${providerName(l.provider)} ${l.label} used`} />
       <div className="flex justify-between gap-2 font-mono text-[11px] uppercase tracking-wider">
-        <span className="text-muted">{limitValueText(l) || (l.resetsAt ? "Resets" : "No reset")}</span>
+        <span className="text-muted">{isBalance(l) ? "Balance" : limitValueText(l) || (l.resetsAt ? "Resets" : "No reset")}</span>
         {l.resetsAt && <Countdown to={l.resetsAt} />}
       </div>
     </div>

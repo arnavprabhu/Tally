@@ -128,7 +128,11 @@ export async function getProviderDocs(): Promise<{ source: "docs" | "agent" | "s
         providers.push(p);
       }
     }
-    if (providers.length) return { source: "docs", providers };
+    if (providers.length) {
+      // Claude Code is documented separately from the group tables.
+      if (!seen.has("claude")) providers.unshift(STATIC[0]);
+      return { source: "docs", providers };
+    }
   } catch {
     /* no docs dir */
   }

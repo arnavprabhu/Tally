@@ -159,7 +159,7 @@ const LIMITS = [
   ["codex", "primary", "5-hour", 18, null, null, "percent", inH(4.1), 5],
   ["codex", "secondary", "Weekly", 52, null, null, "percent", inH(24 * 5.5), 168],
   ["cursor", "monthly", "Monthly requests", null, 412, 500, "requests", inH(24 * 11), 720],
-  ["openrouter", "credits", "Credits", null, 7.42, 25, "usd", null, 0],
+  ["openrouter", "credits", "Credits", null, null, 17.58, "usd", null, 0], // balance left (used=null)
 ];
 await q(`DELETE FROM limit_history WHERE user_id = $1`, [userId]);
 for (const [provider, window, label, pct, used, limit, unit, resetsAt, periodH] of LIMITS) {
@@ -186,7 +186,8 @@ for (const [provider, window, label, pct, used, limit, unit, resetsAt, periodH] 
   const values = hist.map((v, k) => {
     const t = new Date(now.getTime() - (hist.length - 1 - k) * 2 * 3600_000).toISOString();
     const b = params.length;
-    if (unit === "usd") params.push(userId, a.id, provider, a.account_key, window, label, null, v, limit, unit, t);
+    if (unit === "usd" && used == null) params.push(userId, a.id, provider, a.account_key, window, label, null, null, Math.max(0, v), unit, t);
+    else if (unit === "usd") params.push(userId, a.id, provider, a.account_key, window, label, null, v, limit, unit, t);
     else if (unit === "requests") params.push(userId, a.id, provider, a.account_key, window, label, null, Math.round((v / 100) * limit), limit, unit, t);
     else params.push(userId, a.id, provider, a.account_key, window, label, v, null, null, unit, t);
     return `(${Array.from({ length: 11 }, (_, j) => `$${b + j + 1}`).join(",")})`;

@@ -44,34 +44,64 @@ function H2({ id, n, children }: { id: string; n: string; children: React.ReactN
 
 async function ProvidersTable() {
   const { source, providers } = await getProviderDocs();
+  const groups = new Map<string, typeof providers>();
+  for (const p of providers) {
+    const g = groups.get(p.group) ?? [];
+    g.push(p);
+    groups.set(p.group, g);
+  }
   return (
     <>
       <div className="panel overflow-x-auto">
-        <table className="tbl">
+        <table className="tbl table-fixed min-w-[640px]">
+          <colgroup>
+            <col className="w-[18%]" />
+            <col className="w-[44%]" />
+            <col className="w-[22%]" />
+            <col className="w-[16%]" />
+          </colgroup>
           <thead>
             <tr>
               <th scope="col">ID</th>
               <th scope="col">Provider</th>
               <th scope="col">Source</th>
-              <th scope="col" className="hidden md:table-cell">What Tally reads</th>
+              <th scope="col">Status</th>
             </tr>
           </thead>
-          <tbody>
-            {providers.map((p) => (
-              <tr key={p.id}>
-                <td className="font-bold">{p.id}</td>
-                <td>{p.name}</td>
-                <td className="whitespace-nowrap">
-                  <span className="tag">{p.kind}</span>
-                </td>
-                <td className="hidden md:table-cell text-muted max-w-[460px]">{p.summary || "—"}</td>
+          {[...groups.entries()].map(([group, list]) => (
+            <tbody key={group}>
+              <tr>
+                <th scope="colgroup" colSpan={4} className="!text-fg !bg-grid !border-b-2 !border-t-2 border-fg">
+                  {group} · {list.length}
+                </th>
               </tr>
-            ))}
-          </tbody>
+              {list.map((p) => (
+                <tr key={p.id}>
+                  <td className="font-bold truncate" title={p.id}>{p.id}</td>
+                  <td className="max-w-[360px]">
+                    <div className="font-sans font-bold text-[14px]">{p.name}</div>
+                    {p.summary && (
+                      <div className="text-[11px] text-muted truncate" title={p.summary}>
+                        {p.summary}
+                      </div>
+                    )}
+                  </td>
+                  <td className="text-xs">{p.kind}</td>
+                  <td>
+                    {p.status && (
+                      <span className={`tag ${p.status === "implemented" ? "tag-solid" : p.status === "partial" ? "" : "tag-muted"}`}>
+                        {p.status === "manual-credential" ? "manual cred" : p.status}
+                      </span>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          ))}
         </table>
       </div>
       <p className="eyebrow mt-3">
-        {providers.length} providers · {source === "static" ? "core list" : "generated from the agent source at build time"}
+        {providers.length} providers · {source === "static" ? "core list" : "generated from the agent docs at build time"}
       </p>
     </>
   );
@@ -98,7 +128,7 @@ export default function DocsPage() {
           </nav>
         </aside>
 
-        <main id="main" className="min-w-0 grid gap-16 max-w-[860px]">
+        <main id="main" className="min-w-0 grid grid-cols-1 gap-16 max-w-[900px]">
           <header>
             <h1 className="h-display text-6xl sm:text-8xl mb-4">Docs</h1>
             <p className="text-lg max-w-2xl">

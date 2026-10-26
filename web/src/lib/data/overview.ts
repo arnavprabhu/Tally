@@ -171,14 +171,16 @@ export async function getOverview(
     const output = num(r.output);
     const cr = num(r.cache_read);
     const cw = num(r.cache_write);
-    const tokens = input + output + cr + cw;
+    const reasoning = num(r.reasoning);
+    // Agent token buckets are disjoint (output excludes reasoning), so the total sums all five.
+    const tokens = input + output + cr + cw + reasoning;
     const cost = num(r.cost);
     const reqs = num(r.requests);
     totals.inputTokens += input;
     totals.outputTokens += output;
     totals.cacheReadTokens += cr;
     totals.cacheWriteTokens += cw;
-    totals.reasoningTokens += num(r.reasoning);
+    totals.reasoningTokens += reasoning;
     totals.tokens += tokens;
     totals.requests += reqs;
 

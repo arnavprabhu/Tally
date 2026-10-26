@@ -6,7 +6,7 @@ import { nowMs } from "@/lib/data/period";
 import { Meter } from "@/components/charts/meter";
 import { StepSparkline } from "@/components/charts/step-sparkline";
 import { Countdown } from "@/components/countdown";
-import { limitValueText } from "@/components/dashboard/limit-card";
+import { isBalance, limitValueText } from "@/components/dashboard/limit-card";
 import { EmptyState, PageHeader } from "@/components/dashboard/ui";
 
 export const metadata: Metadata = { title: "Limits" };
@@ -85,9 +85,9 @@ export default async function LimitsPage() {
                             </td>
                             <td className="r">
                               <div className="text-2xl font-extrabold tabular-nums leading-none">
-                                {isPct ? `${Math.round(l.usedPercent!)}%` : "—"}
+                                {isPct ? `${Math.round(l.usedPercent!)}%` : isBalance(l) ? limitValueText(l).replace(/ left$/, "") : "—"}
                               </div>
-                              <div className="text-[11px] text-muted">{limitValueText(l)}</div>
+                              <div className="text-[11px] text-muted">{isBalance(l) ? "balance left" : limitValueText(l)}</div>
                             </td>
                             <td>
                               <Meter percent={l.usedPercent} label={`${l.label} used`} />

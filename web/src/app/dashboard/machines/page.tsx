@@ -19,7 +19,7 @@ export default async function MachinesPage() {
     listDevices(user.id),
     queryRows<{ device_id: string; cost: string; tokens: string }>(sql`
       SELECT device_id::text AS device_id, sum(cost_usd) FILTER (WHERE source <> 'billing_api') AS cost,
-             sum(input_tokens + output_tokens + cache_read_tokens + cache_write_tokens) AS tokens
+             sum(input_tokens + output_tokens + cache_read_tokens + cache_write_tokens + reasoning_tokens) AS tokens
       FROM usage_hourly WHERE user_id = ${user.id} AND hour >= now() - interval '30 days'
       GROUP BY 1`),
   ]);

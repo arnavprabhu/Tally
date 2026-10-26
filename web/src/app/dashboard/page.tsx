@@ -107,6 +107,7 @@ export default async function OverviewPage({ searchParams }: PageProps<"/dashboa
           sub={
             <>
               in {fmtTokens(t.inputTokens)} · out {fmtTokens(t.outputTokens)}
+              {t.reasoningTokens > 0 ? ` · reason ${fmtTokens(t.reasoningTokens)}` : ""}
               <br />
               cache r {fmtTokens(t.cacheReadTokens)} · w {fmtTokens(t.cacheWriteTokens)}
             </>

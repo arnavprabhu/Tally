@@ -246,6 +246,19 @@ export function buildIngestStatements(userId: string, deviceId: string, d: Parse
       ON CONFLICT (user_id, provider, account_key) DO NOTHING`);
   }
   if (d.usage.length) {
+    // Vendor-API rows (billing_api / provider_api) describe the whole account, not this machine.
+    // If the same account is collected on several machines, keep only the latest device's row
+    // per bucket so it is never double counted.
+    const accountWide = d.usage.filter((r) => r.source !== "local_log");
+    if (accountWide.length) {
+      stmts.push(sql`
+        DELETE FROM usage_hourly u
+        USING jsonb_to_recordset(${json(accountWide)}) AS r(provider text, account_key text, model text,
+          project text, hour timestamptz, source text)
+        WHERE u.user_id = ${userId} AND u.device_id <> ${deviceId}::uuid
+          AND u.provider = r.provider AND u.account_key = r.account_key AND u.model = r.model
+          AND u.project = r.project AND u.hour = r.hour AND u.source = r.source`);
+    }
     stmts.push(sql`
       INSERT INTO usage_hourly (user_id, device_id, provider_account_id, provider, account_key, model, project, hour, source,
         input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, reasoning_tokens, requests, cost_usd, updated_at)

@@ -7,3 +7,6 @@ node_modules/
 !.env.example
 .vercel/
 dist/
+web/public/downloads/*.tar.gz
+web/public/downloads/checksums.txt
+web/public/downloads/version.txt

@@ -127,12 +127,12 @@ type Result struct {
 
 // Env is handed to providers by the runtime.
 type Env struct {
-	Home        string            // user home dir
-	OS          string            // runtime.GOOS
-	Interactive bool              // true for `tally sync` in a TTY; false in daemon
-	HTTP        *http.Client      // 10s timeout, User-Agent set
-	Cache       FileCache         // per-file parse cache (see below)
-	Since       time.Time         // earliest time worth reporting (first run: 90 days back)
+	Home        string       // user home dir
+	OS          string       // runtime.GOOS
+	Interactive bool         // true for `tally sync` in a TTY; false in daemon
+	HTTP        *http.Client // 10s timeout, User-Agent set
+	Cache       FileCache    // per-file parse cache (see below)
+	Since       time.Time    // earliest time worth reporting (first run: 90 days back)
 	Now         time.Time
 	Options     map[string]string // per-provider options from config
 	Logf        func(format string, args ...any)

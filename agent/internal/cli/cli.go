@@ -43,6 +43,7 @@ usage: tally <command> [flags]
                                 run the daemon in the background (launchd / systemd --user)
   providers [--detected|--json] list providers (detected / enabled / kind)
   providers enable|disable <id>
+  providers set <id> k=v        set a provider option (e.g. claude keychain=1)
   keys set <id>                 store an API key (read from stdin or a hidden prompt)
   keys rm <id>
   keys ls                       list configured keys (masked)

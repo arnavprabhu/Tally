@@ -48,6 +48,9 @@ func cmdProviders(b Build, args []string) error {
 	if len(args) > 0 && (args[0] == "enable" || args[0] == "disable") {
 		return cmdProviderToggle(args[0] == "enable", args[1:])
 	}
+	if len(args) > 0 && args[0] == "set" {
+		return cmdProviderSet(args[1:])
+	}
 	fs := newFlags("providers")
 	detected := fs.Bool("detected", false, "only show detected providers")
 	asJSON := fs.Bool("json", false, "JSON output")
@@ -157,6 +160,48 @@ func cmdProviderToggle(on bool, args []string) error {
 		fmt.Fprintf(stdout, "disabled %s\n", id)
 	}
 	return nil
+}
+
+// cmdProviderSet sets per-provider options: tally providers set <id> key=value [key=value...]
+// An empty value (key=) removes the option.
+func cmdProviderSet(args []string) error {
+	if len(args) < 2 {
+		return usageErr("usage: tally providers set <id> key=value [key=value...]  (e.g. tally providers set claude keychain=1)")
+	}
+	id := strings.ToLower(strings.TrimSpace(args[0]))
+	if _, ok := core.Get(id); !ok && len(core.All()) > 0 {
+		return fmt.Errorf("unknown provider %q — see `tally providers`", id)
+	}
+	cfg, err := loadConfig()
+	if err != nil {
+		return err
+	}
+	if cfg.Providers == nil {
+		cfg.Providers = map[string]*config.ProviderConfig{}
+	}
+	p := cfg.Providers[id]
+	if p == nil {
+		p = &config.ProviderConfig{}
+		cfg.Providers[id] = p
+	}
+	if p.Options == nil {
+		p.Options = map[string]string{}
+	}
+	for _, kv := range args[1:] {
+		k, v, ok := strings.Cut(kv, "=")
+		k = strings.TrimSpace(k)
+		if !ok || k == "" {
+			return usageErr("bad option %q (want key=value)", kv)
+		}
+		if v == "" {
+			delete(p.Options, k)
+			fmt.Fprintf(stdout, "%s: unset %s\n", id, k)
+		} else {
+			p.Options[k] = v
+			fmt.Fprintf(stdout, "%s: %s=%s\n", id, k, v)
+		}
+	}
+	return cfg.Save()
 }
 
 /* ───────── keys ───────── */

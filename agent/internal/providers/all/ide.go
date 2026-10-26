@@ -1,0 +1,32 @@
+package all
+
+// IDE / subscription coding-tool providers (see agent/docs/providers/ide.md).
+import (
+	_ "github.com/arnavprabhu/tally/agent/internal/providers/antigravity"
+	_ "github.com/arnavprabhu/tally/agent/internal/providers/augment"
+	_ "github.com/arnavprabhu/tally/agent/internal/providers/clinepass"
+	_ "github.com/arnavprabhu/tally/agent/internal/providers/codebuff"
+	_ "github.com/arnavprabhu/tally/agent/internal/providers/coderabbit"
+	_ "github.com/arnavprabhu/tally/agent/internal/providers/commandcode"
+	_ "github.com/arnavprabhu/tally/agent/internal/providers/cursor"
+	_ "github.com/arnavprabhu/tally/agent/internal/providers/devin"
+	_ "github.com/arnavprabhu/tally/agent/internal/providers/devpass"
+	_ "github.com/arnavprabhu/tally/agent/internal/providers/gitkraken"
+	_ "github.com/arnavprabhu/tally/agent/internal/providers/helmcode"
+	_ "github.com/arnavprabhu/tally/agent/internal/providers/hyper"
+	_ "github.com/arnavprabhu/tally/agent/internal/providers/ibmbob"
+	_ "github.com/arnavprabhu/tally/agent/internal/providers/jetbrains"
+	_ "github.com/arnavprabhu/tally/agent/internal/providers/manus"
+	_ "github.com/arnavprabhu/tally/agent/internal/providers/muse"
+	_ "github.com/arnavprabhu/tally/agent/internal/providers/museai"
+	_ "github.com/arnavprabhu/tally/agent/internal/providers/notion"
+	_ "github.com/arnavprabhu/tally/agent/internal/providers/raycast"
+	_ "github.com/arnavprabhu/tally/agent/internal/providers/t3chat"
+	_ "github.com/arnavprabhu/tally/agent/internal/providers/traecn"
+	_ "github.com/arnavprabhu/tally/agent/internal/providers/v0"
+	_ "github.com/arnavprabhu/tally/agent/internal/providers/warp"
+	_ "github.com/arnavprabhu/tally/agent/internal/providers/windsurf"
+	_ "github.com/arnavprabhu/tally/agent/internal/providers/workbuddy"
+	_ "github.com/arnavprabhu/tally/agent/internal/providers/zed"
+	_ "github.com/arnavprabhu/tally/agent/internal/providers/zoommate"
+)

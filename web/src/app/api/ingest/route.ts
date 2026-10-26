@@ -1,0 +1,47 @@
+import { authenticateDevice } from "@/lib/server/agent-auth";
+import { evaluateAlerts } from "@/lib/server/alerts";
+import { bodyErrorResponse, jsonError, readJsonBody } from "@/lib/server/http";
+import { applyIngest, MAX_INGEST_BYTES, parseIngest } from "@/lib/server/ingest";
+import { rateLimit, rateLimitResponse } from "@/lib/server/rate-limit";
+
+export async function POST(req: Request) {
+  const a = await authenticateDevice(req);
+  if (!a.ok) return a.response;
+  const { device } = a;
+
+  const rl = rateLimit(`ingest:${device.id}`, 120, 60_000);
+  if (!rl.ok) return rateLimitResponse(rl.retryAfter);
+
+  let body: unknown;
+  try {
+    body = await readJsonBody(req, MAX_INGEST_BYTES);
+  } catch (e) {
+    return bodyErrorResponse(e);
+  }
+  const parsed = parseIngest(body);
+  if (!parsed.ok) return jsonError(400, parsed.error);
+  const d = parsed.data;
+
+  try {
+    await applyIngest(device.userId, device.id, d);
+  } catch (e) {
+    console.error("[ingest] db error", e instanceof Error ? e.message : e);
+    return jsonError(500, "ingest failed");
+  }
+
+  if (d.usage.length || d.limits.length) {
+    try {
+      await evaluateAlerts(device.userId);
+    } catch (e) {
+      console.error("[ingest] alert evaluation failed", e instanceof Error ? e.message : e);
+    }
+  }
+
+  const rejected = d.rejected.usage + d.rejected.limits + d.rejected.accounts;
+  return Response.json({
+    ok: true,
+    accepted: { usage: d.usage.length, limits: d.limits.length, accounts: d.accounts.length },
+    ...(rejected ? { rejected: d.rejected } : {}),
+    server_time: new Date().toISOString(),
+  });
+}

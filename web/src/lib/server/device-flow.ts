@@ -1,0 +1,176 @@
+// OAuth-style device authorization flow for the `tally` agent. See SPEC "HTTP API" 1–3.
+import { sql } from "drizzle-orm";
+import { randomUUID } from "node:crypto";
+import { queryRows, toDate } from "./db-util";
+import {
+  generateDeviceCode,
+  generateDeviceToken,
+  generateUserCode,
+  normalizeUserCode,
+  sha256Hex,
+} from "./tokens";
+
+export const DEVICE_CODE_TTL_SECONDS = 15 * 60;
+export const DEVICE_POLL_INTERVAL_SECONDS = 3;
+
+export type DeviceStartInput = {
+  client_name?: string;
+  hostname?: string;
+  os?: string;
+  arch?: string;
+  agent_version?: string;
+};
+
+const clip = (s: unknown, n: number) => (typeof s === "string" ? s.trim().slice(0, n) : "");
+
+export async function startDeviceCode(input: DeviceStartInput) {
+  const deviceCode = generateDeviceCode();
+  const clientName = clip(input.client_name, 64) || "tally-agent";
+  const hostname = clip(input.hostname, 128);
+  const os = clip(input.os, 32);
+  const arch = clip(input.arch, 32);
+  const agentVersion = clip(input.agent_version, 32);
+  for (let attempt = 0; attempt < 6; attempt++) {
+    const userCode = generateUserCode();
+    const rows = await queryRows<{ user_code: string }>(sql`
+      INSERT INTO device_codes (device_code, user_code, status, client_name, hostname, os, arch, agent_version, expires_at)
+      VALUES (${deviceCode}, ${userCode}, 'pending', ${clientName}, ${hostname}, ${os}, ${arch}, ${agentVersion},
+              now() + make_interval(secs => ${DEVICE_CODE_TTL_SECONDS}))
+      ON CONFLICT (user_code) DO NOTHING
+      RETURNING user_code`);
+    if (rows.length) return { deviceCode, userCode, expiresIn: DEVICE_CODE_TTL_SECONDS };
+  }
+  throw new Error("could not allocate user code");
+}
+
+export type PollResult =
+  | { status: 200; token: string; deviceId: string; user: { email: string; name: string } }
+  | { status: 428; error: "authorization_pending" }
+  | { status: 403; error: "access_denied" }
+  | { status: 410; error: "expired_token" }
+  | { status: 400; error: "invalid_device_code" };
+
+export async function pollDeviceCode(deviceCode: string): Promise<PollResult> {
+  if (!deviceCode || deviceCode.length > 128) return { status: 400, error: "invalid_device_code" };
+  // Atomically consume an approved, unexpired code (token returned exactly once).
+  const consumed = await queryRows<{ token: string; device_id: string; email: string; name: string }>(sql`
+    WITH old AS (
+      SELECT device_code, token_plain, device_id, user_id FROM device_codes
+      WHERE device_code = ${deviceCode} AND status = 'approved' AND token_plain IS NOT NULL
+        AND expires_at > now()
+      FOR UPDATE
+    )
+    UPDATE device_codes dc SET status = 'consumed', token_plain = NULL
+    FROM old JOIN "user" u ON u.id = old.user_id
+    WHERE dc.device_code = old.device_code
+    RETURNING old.token_plain AS token, old.device_id AS device_id, u.email AS email, u.name AS name`);
+  if (consumed.length) {
+    const c = consumed[0]!;
+    return { status: 200, token: c.token, deviceId: String(c.device_id), user: { email: c.email, name: c.name } };
+  }
+  const rows = await queryRows<{ status: string; expired: boolean }>(sql`
+    SELECT status, (expires_at <= now()) AS expired FROM device_codes WHERE device_code = ${deviceCode}`);
+  const row = rows[0];
+  if (!row) return { status: 400, error: "invalid_device_code" };
+  if (row.status === "denied") return { status: 403, error: "access_denied" };
+  if (row.status === "consumed" || row.expired) return { status: 410, error: "expired_token" };
+  return { status: 428, error: "authorization_pending" };
+}
+
+export type DeviceCodeInfo = {
+  userCode: string;
+  status: "pending" | "approved" | "denied" | "consumed";
+  expired: boolean;
+  clientName: string;
+  hostname: string;
+  os: string;
+  arch: string;
+  agentVersion: string;
+  expiresAt: Date;
+  createdAt: Date;
+};
+
+/** For the /device page: what is this code (no secrets returned). */
+export async function lookupDeviceCode(userCodeInput: string): Promise<DeviceCodeInfo | null> {
+  const userCode = normalizeUserCode(userCodeInput);
+  if (!userCode) return null;
+  const rows = await queryRows<Record<string, unknown>>(sql`
+    SELECT user_code, status, (expires_at <= now()) AS expired, client_name, hostname, os, arch, agent_version, expires_at, created_at
+    FROM device_codes WHERE user_code = ${userCode}`);
+  const r = rows[0];
+  if (!r) return null;
+  return {
+    userCode: String(r.user_code),
+    status: r.status as DeviceCodeInfo["status"],
+    expired: Boolean(r.expired),
+    clientName: String(r.client_name ?? ""),
+    hostname: String(r.hostname ?? ""),
+    os: String(r.os ?? ""),
+    arch: String(r.arch ?? ""),
+    agentVersion: String(r.agent_version ?? ""),
+    expiresAt: toDate(r.expires_at)!,
+    createdAt: toDate(r.created_at)!,
+  };
+}
+
+export type ApproveResult =
+  | { ok: true; deviceId: string; hostname: string; name: string }
+  | { ok: false; error: "invalid_code" | "not_found" | "expired" | "already_used" | "denied" };
+
+async function whyNot(userCode: string): Promise<ApproveResult> {
+  const info = await lookupDeviceCode(userCode);
+  if (!info) return { ok: false, error: "not_found" };
+  if (info.status === "denied") return { ok: false, error: "denied" };
+  if (info.status !== "pending") return { ok: false, error: "already_used" };
+  if (info.expired) return { ok: false, error: "expired" };
+  return { ok: false, error: "not_found" };
+}
+
+/**
+ * Approve a pending code for `userId`: creates the devices row (name = hostname),
+ * generates the device token (hash stored on the device, plaintext parked on the
+ * device_codes row until the agent polls once).
+ */
+export async function approveDeviceCode(userId: string, userCodeInput: string): Promise<ApproveResult> {
+  const userCode = normalizeUserCode(userCodeInput);
+  if (!userCode) return { ok: false, error: "invalid_code" };
+  const token = generateDeviceToken();
+  const tokenHash = sha256Hex(token);
+  const deviceId = randomUUID();
+  const rows = await queryRows<{ id: string; hostname: string; name: string }>(sql`
+    WITH c AS (
+      UPDATE device_codes
+      SET status = 'approved', user_id = ${userId}, token_plain = ${token}, device_id = ${deviceId}::uuid
+      WHERE user_code = ${userCode} AND status = 'pending' AND expires_at > now()
+      RETURNING hostname, os, arch, agent_version
+    )
+    INSERT INTO devices (id, user_id, name, hostname, os, arch, agent_version, token_hash)
+    SELECT ${deviceId}::uuid, ${userId}, COALESCE(NULLIF(c.hostname, ''), 'machine'), c.hostname, c.os, c.arch, c.agent_version, ${tokenHash}
+    FROM c
+    RETURNING id, hostname, name`);
+  const r = rows[0];
+  if (!r) return whyNot(userCode);
+  return { ok: true, deviceId: String(r.id), hostname: r.hostname, name: r.name };
+}
+
+export async function denyDeviceCode(
+  userId: string,
+  userCodeInput: string,
+): Promise<{ ok: true } | { ok: false; error: "invalid_code" | "not_found" | "expired" | "already_used" | "denied" }> {
+  const userCode = normalizeUserCode(userCodeInput);
+  if (!userCode) return { ok: false, error: "invalid_code" };
+  const rows = await queryRows<{ user_code: string }>(sql`
+    UPDATE device_codes SET status = 'denied', user_id = ${userId}
+    WHERE user_code = ${userCode} AND status = 'pending' AND expires_at > now()
+    RETURNING user_code`);
+  if (rows.length) return { ok: true };
+  const r = await whyNot(userCode);
+  return r.ok ? { ok: true } : r;
+}
+
+/** Cron cleanup: drop codes that expired over an hour ago. */
+export async function deleteExpiredDeviceCodes(): Promise<number> {
+  const rows = await queryRows(sql`
+    DELETE FROM device_codes WHERE expires_at < now() - interval '1 hour' RETURNING 1 AS x`);
+  return rows.length;
+}

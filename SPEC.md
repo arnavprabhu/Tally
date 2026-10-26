@@ -1,0 +1,99 @@
+# Tally — AI usage & cost tracker (build spec / shared contract)
+
+Tally collects AI usage (tokens, API-equivalent cost, plan limits, real spend) from many
+machines and accounts and syncs it to one web dashboard. Public product, free at launch,
+built so paid tiers can be added later (`user.plan` column, `lib/plans.ts` limits table).
+
+## Repo layout (monorepo)
+
+```
+SPEC.md                 this file — the contract every part follows
+web/                    Next.js 16 (App Router, TS, Tailwind v4, pnpm) — deployed to Vercel
+  src/db/schema.ts      Drizzle schema (Neon Postgres)  ← CONTRACT, owned by lead
+  src/db/index.ts       drizzle client (neon-http)
+  drizzle/              generated SQL migrations (drizzle-kit)
+  src/lib/auth.ts       Better Auth server config (GitHub + Google)
+  src/app/api/**        HTTP API (ingest, device auth, export, push, cron)
+  src/app/**            UI pages
+agent/                  Go 1.27 CLI + daemon `tally` (macOS + Linux, CGO_ENABLED=0)
+references/CodexBar/    reference implementation (Swift) of ~130 provider integrations — READ ONLY
+```
+
+## Stack decisions
+- Hosting: Vercel (Hobby). Project `tally` already linked in `web/.vercel`. Temporary domain `tally-*.vercel.app`; final `tally.example.com` (Cloudflare DNS, done at end).
+- DB: Neon Postgres via Vercel Marketplace. Env: `DATABASE_URL` (pooled), `DATABASE_URL_UNPOOLED`. ORM: drizzle-orm + `@neondatabase/serverless` (neon-http driver). Migrations: drizzle-kit (`pnpm db:generate`, `pnpm db:migrate`).
+- Auth: Better Auth (drizzle adapter, provider "pg"), social providers GitHub + Google. Env: `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, `GITHUB_CLIENT_ID/SECRET`, `GOOGLE_CLIENT_ID/SECRET`. In development only, email+password is ALSO enabled (`NODE_ENV !== 'production' || ALLOW_DEV_PASSWORD_LOGIN==='1'`) so we can test without OAuth apps.
+- Email: Resend (`RESEND_API_KEY`, `EMAIL_FROM`). If key missing → log to console, never crash.
+- Push: Web Push (VAPID) via `web-push`. Env: `NEXT_PUBLIC_VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`.
+- Cron: Vercel Hobby allows daily crons only → alerts are evaluated **on every ingest** for that user (real time); a daily cron `/api/cron/daily` (auth: `Authorization: Bearer $CRON_SECRET`) handles cleanup + daily-budget rollovers.
+- App URL env: `NEXT_PUBLIC_APP_URL`.
+
+## Privacy rule (hard requirement)
+Only numbers + labels ever leave a machine: provider, model, project name (basename of the repo/cwd), hostname, timestamps (hour buckets), token counts, request counts, cost, plan-limit percentages/reset times, account label (email or org name the provider reports — user can rename/hide). **Never** prompts, completions, code, file paths beyond the project basename, API keys, OAuth tokens or cookies. API keys for API-billing providers stay on the machine (agent config, 0600).
+
+## Concepts
+- **Device**: one machine running the agent. Authenticated by a device token `tly_<43 base64url chars>`; server stores sha256(token) only.
+- **Provider**: an AI service id (lowercase slug, matches CodexBar folder name lowercased, e.g. `claude`, `codex`, `cursor`, `gemini`, `openrouter`, `openai`, `copilot`).
+- **Provider account**: one login/billing account at a provider, identified by `account_key` = stable opaque string computed by the agent (sha256 hex of the provider's account id/email, first 16 chars) + human `label` (email/org name). The same account seen from two machines merges into one row (per user).
+- **Usage bucket**: totals for (device, provider, account, model, project, hour). The agent always uploads the **absolute total** for a bucket (idempotent upsert, last write wins). Buckets from different devices never double count because device_id is part of the key.
+- **Limit snapshot**: current state of a plan quota window (e.g. Claude `session` 5h, `weekly`, `weekly_opus`; Codex `primary`/`secondary`; Cursor `monthly`; API `credits` balance).
+- **Cost bases**:
+  - `api_equiv_usd` — what the tokens would cost at public API list prices (computed by agent from pricing table). Always available for token-based sources.
+  - **Real spend** — subscription plan price (prorated per day: monthly_price * 12 / 365) for accounts with `billing_mode='subscription'`, plus actual billed $ for `billing_mode='api'` accounts (rows with `source='billing_api'` if present for that account+day, else the api_equiv estimate from local logs).
+
+## Database (Postgres) — see web/src/db/schema.ts for exact definitions
+Better Auth tables: `user`, `session`, `account`, `verification` (Better Auth naming; `user.plan` text default 'free').
+App tables:
+- `devices` (id uuid pk, user_id → user.id cascade, name, hostname, os, arch, agent_version, token_hash unique, last_seen_at, created_at, revoked_at)
+- `device_codes` (device_code pk (random 32B base64url), user_code unique (format `ABCD-EFGH`, no ambiguous chars), status 'pending'|'approved'|'denied'|'consumed', user_id null, device_id null, token_plain null (set on approve, nulled on consume), client_name, hostname, os, arch, expires_at (15 min), created_at)
+- `provider_accounts` (id uuid pk, user_id, provider, account_key, label, plan_name, billing_mode 'subscription'|'api'|'free'|'unknown', plan_monthly_usd numeric null, hidden bool, created_at, updated_at; unique(user_id, provider, account_key))
+- `usage_hourly` (user_id, device_id, provider_account_id null, provider, model, project ('' when unknown), hour timestamptz (UTC, truncated), source 'local_log'|'billing_api'|'provider_api', input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, reasoning_tokens (bigint), requests int, cost_usd numeric(14,6), updated_at; PK(device_id, provider, account_key_text, model, project, hour, source)). `account_key_text` duplicated for the PK so NULL-free.
+- `limit_snapshots` (id, user_id, device_id, provider_account_id, provider, account_key, window ('session','weekly','weekly_opus','monthly','daily','credits',…free text), label, used_percent numeric null, used numeric null, limit numeric null, unit text ('percent','usd','requests','tokens','credits'), resets_at timestamptz null, captured_at; unique(user_id, provider, account_key, window) — latest wins; history kept in `limit_history` (same cols, append, pruned to 30 days by daily cron)).
+- `alert_rules` (id uuid, user_id, kind 'spend'|'limit', name, scope 'all'|'provider'|'account'|'device', scope_value text null, period 'day'|'week'|'month' (spend only), amount_usd numeric (spend), cost_basis 'api_equiv'|'real' (spend), window text null (limit), threshold_pct int[] default {50,80,100} (spend) / threshold (limit uses threshold_pct too: fire when used_percent ≥ each), channels text[] default {email,push}, enabled bool, created_at)
+- `alert_events` (id, rule_id cascade, user_id, period_key text (e.g. '2026-10-26' / '2026-W44' / '2026-10' / limit: resets_at iso), threshold int, value numeric, fired_at; unique(rule_id, period_key, threshold))
+- `push_subscriptions` (id, user_id, endpoint unique, p256dh, auth, user_agent, created_at)
+- `user_settings` (user_id pk, timezone text default 'UTC', email_alerts bool true, push_alerts bool true, weekly_summary bool false, currency 'USD')
+
+## HTTP API (web/src/app/api) — agent ⇄ server contract
+All agent calls: JSON, `User-Agent: tally-agent/<ver> (<os>/<arch>)`. Authenticated agent calls send `Authorization: Bearer tly_...`. Errors: `{ "error": "message" }` with 4xx/5xx.
+
+1. `POST /api/device/start` — body `{client_name, hostname, os, arch, agent_version}` → `{device_code, user_code, verification_uri: "<APP_URL>/device", verification_uri_complete: "<APP_URL>/device?code=ABCD-EFGH", expires_in: 900, interval: 3}`
+2. Browser page `GET /device?code=ABCD-EFGH` (login required; redirects to /login?next=…) shows the code + hostname and **Approve / Deny** buttons. Approve creates the `devices` row (name = hostname), generates token, stores hash on device and plaintext on device_codes row.
+3. `POST /api/device/poll` — body `{device_code}` → 428 `{error:"authorization_pending"}` | 403 `{error:"access_denied"}` | 410 `{error:"expired_token"}` | 200 `{token, device_id, user: {email, name}}` (one time; sets status consumed, nulls token_plain).
+4. `POST /api/ingest` (bearer) — body:
+```json
+{
+  "agent_version": "0.1.0",
+  "device": {"hostname": "dev-macbook", "os": "darwin", "arch": "arm64"},
+  "accounts": [{"provider":"claude","account_key":"3f9a…","label":"me@x.com","plan_name":"Max 20x","billing_mode":"subscription","plan_monthly_usd":200}],
+  "usage": [{"provider":"claude","account_key":"3f9a…","model":"claude-sonnet-4-5","project":"Tally","hour":"2026-10-26T15:00:00Z","source":"local_log",
+             "input_tokens":1,"output_tokens":2,"cache_read_tokens":3,"cache_write_tokens":4,"reasoning_tokens":0,"requests":5,"cost_usd":0.12}],
+  "limits": [{"provider":"claude","account_key":"3f9a…","window":"session","label":"5-hour","used_percent":42.5,"used":null,"limit":null,"unit":"percent","resets_at":"2026-10-26T18:00:00Z"}]
+}
+```
+   `account_key` may be `""` (unknown account → server uses/creates a per-provider "default" account row with label "<Provider> (unknown account)"). Accounts referenced in usage/limits but not listed are auto-created. Server never overwrites a user-edited `label`/`plan_monthly_usd`/`billing_mode` (track `user_edited` bool). Limits: max 5000 usage rows + 500 limits per request (agent chunks). Response `{ok:true, accepted:{usage:n,limits:n}, server_time}`. Side effects: device.last_seen_at/agent_version update, upserts, then evaluate alert rules for this user (await, but errors swallowed+logged).
+5. `GET /api/agent/config` (bearer) → `{sync_interval_seconds: 300, min_agent_version: "0.1.0", pricing_version: "…"}`.
+6. `GET /api/pricing` (public, cached 1h) → the same pricing JSON format the agent embeds (`agent/internal/pricing/pricing.json`), copied to `web/public/pricing.json` at build.
+7. `GET /install.sh` (public) → shell installer: detects OS/arch, downloads `<APP_URL>/downloads/tally_<os>_<arch>.tar.gz`, installs to `~/.local/bin/tally` (or `/usr/local/bin` if writable), prints next steps (`tally login`, `tally service install`).
+8. `GET /api/export.csv?from&to&group=…` (session) → CSV of usage_hourly joined with labels.
+9. `POST /api/push/subscribe`, `DELETE /api/push/subscribe` (session).
+10. `GET /api/cron/daily` (CRON_SECRET).
+
+## Agent CLI (`agent/`, binary `tally`)
+Commands: `tally login [--server URL]` (device-code flow, opens browser, saves token), `tally logout`, `tally status` (server, device, last sync, detected providers), `tally sync [--dry-run] [--provider x]` (collect + upload once; dry-run prints the JSON payload), `tally daemon` (loop every N s, default 300, jittered; exponential backoff on errors), `tally service install|uninstall|status` (launchd `~/Library/LaunchAgents/com.tally.agent.plist` on macOS; systemd user unit `~/.config/systemd/user/tally.service` on Linux, with `loginctl enable-linger` hint), `tally providers` (list all providers, whether detected/enabled, what kind), `tally providers enable|disable <id>`, `tally keys set <provider>` (reads key from stdin/prompt with no echo, stores in config) / `tally keys rm <provider>` / `tally keys ls` (masked), `tally version`, `tally update` (re-run installer).
+Paths: config `~/.config/tally/config.json` (0600) — `{server, device_id, token, sync_interval_seconds, providers: {id: {enabled: bool, api_key?: string, options?: {}}}}`; state/cache dir `~/.local/state/tally/` (per-file parse cache, last-uploaded bucket hashes, last sync result, log file `agent.log`). Respect `XDG_CONFIG_HOME`/`XDG_STATE_HOME`, `TALLY_SERVER`, `TALLY_TOKEN`, `TALLY_CONFIG_DIR`.
+Env overrides of provider keys: each API-key provider documents its env var (e.g. `OPENROUTER_API_KEY`) — agent uses config key first, then env var.
+
+### Provider interface (agent/internal/core/provider.go — CONTRACT)
+Providers live in `agent/internal/providers/<id>/` and self-register in `init()` via `core.Register(...)`. Each provider group has one blank-import file `agent/internal/providers/all/<group>.go`. Providers must:
+- Be safe/no-op when the tool isn't installed (Detect → false).
+- Never trigger a macOS Keychain GUI prompt in the background daemon (use `security find-generic-password` only when `env.Interactive` is true OR the provider was explicitly enabled by the user; prefer files).
+- Never read browser cookies (out of scope for v1).
+- Never send anything except via the returned Result.
+- Respect `ctx` timeouts (10s per HTTP call; whole Collect budget 60s).
+- For local logs: emit per-event `UsageEvent`s with a `DedupeKey` when the source repeats events; the core aggregates into hour buckets and caches per-file parses by (path, size, mtime) — use `env.Cache` helpers so unchanged files aren't re-read.
+- Compute cost with `pricing.Cost(provider, model, tokens)` unless the source reports cost itself.
+
+## Web UI
+Design language: **black & white only** (pure #000/#fff + grays only for disabled/secondary text, no color anywhere — not even in charts; differentiate series with fill patterns/hatching, solid vs outline, dash styles), **brutalist**, square corners (`border-radius: 0` globally), straight lines, thick 2px borders, hard offset shadows (e.g. `4px 4px 0 #000`), monospace-heavy typography (headings in a grotesk like "Inter Tight"/"Space Grotesk" uppercase; numbers in "JetBrains Mono"/"IBM Plex Mono"), dense grid layout, visible grid lines. Dark mode and light mode (system default + toggle, persisted). Charts are hand-rolled SVG (no chart lib), straight lines/bars only, no curves.
+Pages: `/` landing (what it is, install one-liner, sign in), `/login`, `/device`, `/dashboard` (overview: period picker today/7d/30d/month/custom; totals: real spend, API-equivalent value, tokens, requests; time-series bars; breakdown tables by provider, model, machine, account, project; live plan limits with % bars and reset countdowns), `/dashboard/machines` (devices list, last seen, rename, revoke, add-machine instructions), `/dashboard/accounts` (provider accounts: label, plan, billing mode, monthly price editable, hide), `/dashboard/limits` (all limit windows, history sparkline), `/dashboard/alerts` (budget/limit rules CRUD, recent alert events, enable push), `/dashboard/settings` (timezone, notifications, export CSV, delete account), `/docs` (install, providers supported table, privacy statement).

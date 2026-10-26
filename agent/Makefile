@@ -1,0 +1,48 @@
+# Tally agent. `make help` for targets.
+VERSION ?= 0.1.0
+TALLY_DEFAULT_SERVER ?= https://tally.example.com
+LDFLAGS := -s -w -X main.version=$(VERSION) -X main.defaultServer=$(TALLY_DEFAULT_SERVER)
+CORE_PKGS := ./internal/core/... ./internal/pricing/... ./internal/config/... ./internal/state/... \
+	./internal/cache/... ./internal/runtime/... ./internal/upload/... ./internal/service/... \
+	./internal/cli/... ./cmd/... ./scripts/...
+
+export CGO_ENABLED := 0
+
+.PHONY: help build install test test-core vet fmt pricing release clean
+
+help:
+	@echo "build      bin/tally for this machine"
+	@echo "install    build + copy to ~/.local/bin/tally"
+	@echo "test       go test ./... (all providers)"
+	@echo "test-core  go test runtime/cli/pricing/... only"
+	@echo "vet        go vet ./..."
+	@echo "fmt        gofmt -w"
+	@echo "pricing    regenerate internal/pricing/pricing.json from LiteLLM (+ web/public/pricing.json)"
+	@echo "release    cross-compile tarballs into ../web/public/downloads (VERSION=, TALLY_DEFAULT_SERVER=)"
+
+build:
+	go build -trimpath -ldflags '$(LDFLAGS)' -o bin/tally ./cmd/tally
+
+install: build
+	mkdir -p $(HOME)/.local/bin && cp bin/tally $(HOME)/.local/bin/tally
+
+test:
+	go test ./...
+
+test-core:
+	go test $(CORE_PKGS)
+
+vet:
+	go vet ./...
+
+fmt:
+	gofmt -w cmd internal scripts
+
+pricing:
+	./scripts/update-pricing.sh
+
+release:
+	VERSION=$(VERSION) TALLY_DEFAULT_SERVER=$(TALLY_DEFAULT_SERVER) ./scripts/build-release.sh
+
+clean:
+	rm -rf bin

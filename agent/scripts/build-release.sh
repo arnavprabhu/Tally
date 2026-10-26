@@ -1,0 +1,36 @@
+#!/bin/sh
+# Cross-compile tally for macOS + Linux and publish tarballs to web/public/downloads/.
+#   VERSION=0.1.0 TALLY_DEFAULT_SERVER=https://tally.example.com scripts/build-release.sh
+set -eu
+cd "$(dirname "$0")/.."
+AGENT_DIR=$(pwd)
+VERSION="${VERSION:-0.1.0}"
+SERVER="${TALLY_DEFAULT_SERVER:-https://tally.example.com}"
+OUT="${OUT:-$AGENT_DIR/../web/public/downloads}"
+TARGETS="${TARGETS:-darwin/arm64 darwin/amd64 linux/amd64 linux/arm64}"
+
+mkdir -p "$OUT"
+WORK=$(mktemp -d "${TMPDIR:-/tmp}/tally-release.XXXXXX")
+trap 'rm -rf "$WORK"' EXIT
+
+LDFLAGS="-s -w -X main.version=$VERSION -X main.defaultServer=$SERVER"
+echo "tally $VERSION  server=$SERVER"
+for t in $TARGETS; do
+  os=${t%/*}; arch=${t#*/}
+  dir="$WORK/${os}_${arch}"
+  mkdir -p "$dir"
+  CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath -ldflags "$LDFLAGS" -o "$dir/tally" ./cmd/tally
+  tar -czf "$OUT/tally_${os}_${arch}.tar.gz" -C "$dir" tally
+  printf '  %-14s %s\n' "$os/$arch" "$(du -h "$OUT/tally_${os}_${arch}.tar.gz" | cut -f1)"
+done
+
+cd "$OUT"
+if command -v sha256sum >/dev/null 2>&1; then SUM="sha256sum"; else SUM="shasum -a 256"; fi
+$SUM tally_*.tar.gz > checksums.txt
+printf '%s\n' "$VERSION" > version.txt
+cd "$AGENT_DIR"
+
+if [ -d "$AGENT_DIR/../web/public" ]; then
+  cp internal/pricing/pricing.json "$AGENT_DIR/../web/public/pricing.json"
+fi
+echo "wrote $(cd "$OUT" && pwd)/{tally_*.tar.gz,checksums.txt,version.txt} + web/public/pricing.json"

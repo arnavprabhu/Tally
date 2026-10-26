@@ -1,0 +1,74 @@
+# tally agent
+
+Go CLI + background daemon that reads local AI-tool logs / vendor usage APIs, buckets usage
+into UTC hours and uploads **numbers only** to the Tally server (see `/SPEC.md`).
+
+```
+make build            # bin/tally
+make test-core        # runtime, cli, pricing, upload, config, cache, state, service tests
+make pricing          # refresh internal/pricing/pricing.json from LiteLLM (+ web/public/pricing.json)
+make release VERSION=0.1.0 TALLY_DEFAULT_SERVER=https://tally.example.com
+                      # → ../web/public/downloads/tally_<os>_<arch>.tar.gz + checksums.txt + version.txt
+```
+
+## Commands
+
+```
+tally login [--server URL] [--no-browser]   device-code login, saves token (config 0600)
+tally logout
+tally status
+tally sync [--dry-run] [--provider id[,id]] [--json] [--full] [--verbose]
+tally daemon [--verbose] [--once]
+tally service install|uninstall|status      launchd (macOS) / systemd --user (Linux)
+tally providers [--detected] [--json]
+tally providers enable|disable <id>
+tally keys set <id>   (stdin or hidden prompt via stty -echo)
+tally keys rm <id> | tally keys ls
+tally version | tally update
+```
+
+## Layout
+
+| path | what |
+|---|---|
+| `cmd/tally` | entrypoint; `main.version` / `main.defaultServer` set by `-ldflags -X` |
+| `internal/core` | provider contract (read-only) |
+| `internal/providers/<id>` | provider plugins, blank-imported by `internal/providers/all` |
+| `internal/pricing` | embedded `pricing.json`, `Cost()`, model-name normalisation |
+| `internal/runtime` | provider orchestration, dedupe, hour bucketing, ledger merge, upload |
+| `internal/upload` | HTTP client: device login, ingest (chunked + retried), agent config |
+| `internal/cache` | `core.FileCache` impl (gob, keyed by provider+path+size+mtime) |
+| `internal/config` | `~/.config/tally/config.json`, env overrides |
+| `internal/state` | `~/.local/state/tally`: `buckets.json`, `providers.json`, `last_sync.json`, `filecache.gob`, `agent.log`, lock |
+| `internal/service` | launchd plist / systemd unit |
+| `internal/cli` | commands |
+| `scripts/` | `update-pricing.sh`, `genpricing/`, `pricing-overrides.json`, `build-release.sh` |
+
+## Runtime semantics (for provider authors)
+
+- Every run, each enabled + detected provider gets `Collect` with a 60s budget (8 in parallel,
+  panics recovered). `env.Since` = 90 days back on the first successful run, then
+  last success − 48h.
+- Return **all** events you know about since `env.Since` every run (use `env.Cache.Events` so
+  unchanged files cost nothing). Do not return only "new since last run" increments: the runtime
+  recomputes absolute hour totals.
+- Events with the same `DedupeKey` (per provider) are collapsed; the copy with the most tokens wins.
+- `Result.Replace=false`: each bucket field is merged as `max(previous, new)` so partial runs
+  (timeouts, rotated logs, truncated API windows) never shrink a reported bucket.
+  `Result.Replace=true`: the event totals overwrite their buckets (authoritative vendor numbers).
+- If `CostUSD` is 0 and the source isn't `billing_api`, the runtime fills it with `pricing.Cost`.
+- `Project` is reduced to a basename; empty `Model` becomes `unknown`.
+- Only buckets whose hash changed since the last accepted upload are sent (ledger kept 120 days).
+  Limits and accounts are sent on every sync. ≤5000 usage rows / ≤500 limits per request.
+- `env.Options["tally.explicitly_enabled"] == "true"` when the user ran `tally providers enable <id>`
+  (consent for Keychain reads in the daemon, per SPEC).
+
+## Pricing
+
+`pricing.Cost(provider, model, tokens)`: `Input` = uncached prompt tokens, `CacheRead`,
+`CacheWrite`, `Output`, and `Reasoning` (priced at the output rate; only for reasoning
+tokens NOT already in `Output` — Codex/OpenAI include them in output, so leave Reasoning 0
+or subtract). Missing cache rates fall back to the input rate; long-context tiers are not
+applied; unknown models cost 0. Lookup normalises route prefixes (`openai/`, `openrouter/x/`,
+Bedrock `us.anthropic.…-v1:0`, Vertex `@date`), dates, Claude spellings (`claude-4.5-sonnet` →
+`claude-sonnet-4-5`), then falls back to the longest known prefix (`gpt-5-codex-high` → `gpt-5-codex`).

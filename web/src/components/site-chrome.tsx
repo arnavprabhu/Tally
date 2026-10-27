@@ -24,10 +24,16 @@ export function SiteHeader() {
       <div className="mx-auto max-w-[1240px] px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
         <Logo />
         <nav className="flex items-center gap-2 sm:gap-3" aria-label="Main">
+          <Link href="/providers" className="label px-2 py-1 hover:bg-fg hover:text-bg hidden sm:inline-block">
+            Providers
+          </Link>
           <Link href="/docs" className="label px-2 py-1 hover:bg-fg hover:text-bg hidden sm:inline-block">
             Docs
           </Link>
-          <Link href="/privacy" className="label px-2 py-1 hover:bg-fg hover:text-bg hidden md:inline-block">
+          <Link href="/guides" className="label px-2 py-1 hover:bg-fg hover:text-bg hidden md:inline-block">
+            Guides
+          </Link>
+          <Link href="/privacy" className="label px-2 py-1 hover:bg-fg hover:text-bg hidden lg:inline-block">
             Privacy
           </Link>
           <ThemeToggle compact />
@@ -57,6 +63,12 @@ export function SiteFooter() {
         <nav className="flex flex-wrap gap-x-4 gap-y-2 label" aria-label="Footer">
           <Link href="/docs" className="link">
             Docs
+          </Link>
+          <Link href="/providers" className="link">
+            Providers
+          </Link>
+          <Link href="/guides" className="link">
+            Guides
           </Link>
           <Link href="/privacy" className="link">
             Privacy

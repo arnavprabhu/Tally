@@ -4,6 +4,19 @@ import { InstallSteps } from "@/components/install-steps";
 import { StackedBars } from "@/components/charts/stacked-bars";
 import { Meter } from "@/components/charts/meter";
 import { fmtUsd } from "@/lib/data/format";
+import type { Metadata } from "next";
+import { JsonLd, faqPage } from "@/components/json-ld";
+import { RichText, plainText } from "@/components/rich-text";
+import { getProviderDocs } from "@/lib/data/provider-docs";
+import { FEATURED_PROVIDERS, TRACKS, homeFaq } from "@/lib/content";
+import { LEGAL } from "@/lib/legal";
+import { SITE, absUrl, installCommandFor, pageSeo } from "@/lib/seo";
+
+export const metadata: Metadata = {
+  title: { absolute: SITE.title },
+  description: SITE.description,
+  ...pageSeo("/", undefined, SITE.shortDescription),
+};
 
 // Hero preview: a fixed, realistic two weeks for a heavy multi-tool user (Claude Max
 // doing most of the work, Hermes Agent over API + subscriptions, Cursor, SuperGrok,
@@ -41,34 +54,79 @@ const DEMO_API = DEMO_SERIES.reduce((a, s) => a + s.total, 0);
 const DEMO_REAL = 84.0 + 131.6;
 const fmtShort = (n: number) => fmtUsd(n, { compact: true });
 
-const TRACKS = [
-  ["Tokens", "Input, output, cache read/write, reasoning — per hour, per model, per project."],
-  ["API-equivalent value", "What your usage would cost at public list prices, from a versioned pricing table."],
-  ["Real spend", "Subscriptions prorated per day plus actually-billed API dollars. The number your card sees."],
-  ["Plan limits", "Claude 5-hour & weekly windows, Codex, Cursor, SuperGrok and more — live %, reset countdowns."],
-  ["Every machine", "One agent per laptop, server or VM. Buckets merge without double counting."],
-  ["Every account", "Personal, work, API keys. Rename or hide any account label."],
-];
 
-export default function Home() {
+export default async function Home() {
+  const { providers } = await getProviderDocs();
+  const count = providers.length;
+  const install = installCommandFor();
+  const faq = homeFaq(count, install);
+  const featured = FEATURED_PROVIDERS.map((id) => providers.find((p) => p.id === id)).filter(
+    (p): p is NonNullable<typeof p> => Boolean(p),
+  );
   return (
     <>
+      <JsonLd
+        data={[
+          {
+            "@type": "Organization",
+            "@id": absUrl("/#org"),
+            name: "Tally",
+            url: absUrl("/"),
+            logo: absUrl("/icon.svg"),
+            email: LEGAL.email,
+            founder: { "@type": "Person", name: LEGAL.operator },
+          },
+          {
+            "@type": "WebSite",
+            "@id": absUrl("/#website"),
+            name: "Tally",
+            url: absUrl("/"),
+            description: SITE.shortDescription,
+            publisher: { "@id": absUrl("/#org") },
+          },
+          {
+            "@type": "SoftwareApplication",
+            "@id": absUrl("/#app"),
+            name: "Tally",
+            description: SITE.description,
+            url: absUrl("/"),
+            applicationCategory: "DeveloperApplication",
+            applicationSubCategory: "AI usage and cost tracking",
+            operatingSystem: SITE.platforms,
+            installUrl: absUrl("/install.sh"),
+            downloadUrl: absUrl("/docs#install"),
+            softwareHelp: { "@type": "CreativeWork", url: absUrl("/docs") },
+            offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
+            publisher: { "@id": absUrl("/#org") },
+            featureList: [
+              ...TRACKS.map(([t, d]) => `${t}: ${d}`),
+              `Supports ${count} AI tools and APIs`,
+              "Spend and plan-limit alerts by email and web push",
+              "CSV export",
+            ],
+          },
+          faqPage(faq.map(([q, a]) => [q, plainText(a)])),
+        ]}
+      />
       <SiteHeader />
       <main id="main" className="flex-1">
         {/* HERO */}
         <section className="rule-b">
           <div className="mx-auto max-w-[1240px] px-4 sm:px-6 grid grid-cols-1 lg:grid-cols-[1.15fr_1fr] gap-0">
             <div className="py-12 sm:py-16 lg:pr-10 lg:border-r-2 border-fg">
-              <p className="eyebrow mb-5">
-                <span className="inline-block w-2 h-2 bg-accent mr-2 align-middle blink" aria-hidden="true" />
-                AI usage & cost tracker · macOS + Linux
-              </p>
-              <h1 className="h-display text-[46px] sm:text-[76px] lg:text-[64px] xl:text-[80px]">
+              <h1>
+                <span className="eyebrow block mb-5">
+                  <span className="inline-block w-2 h-2 bg-accent mr-2 align-middle blink" aria-hidden="true" />
+                  AI usage & cost tracker · Claude Code, Codex, Cursor + {count - 3} more
+                  <span className="sr-only">: </span>
+                </span>
+                <span className="block h-display text-[46px] sm:text-[76px] lg:text-[64px] xl:text-[80px]">
                 Every token.
                 <br />
                 Every dollar.
                 <br />
                 <span className="hl px-2 -mx-2 inline-block mt-1">Every machine.</span>
+                </span>
               </h1>
               <p className="mt-8 max-w-xl text-lg leading-snug">
                 Tally runs quietly on each of your machines, reads the usage your AI tools already log, and
@@ -173,6 +231,36 @@ export default function Home() {
           </div>
         </section>
 
+        {/* WORKS WITH */}
+        <section className="rule-b" aria-labelledby="works-with">
+          <div className="mx-auto max-w-[1240px] px-4 sm:px-6 py-12 sm:py-16">
+            <div className="flex items-end justify-between gap-6 mb-8">
+              <h2 id="works-with" className="h-section text-4xl sm:text-5xl">Works with {count} AI tools</h2>
+              <Link href="/providers" className="eyebrow link hidden sm:block">
+                All providers →
+              </Link>
+            </div>
+            <ul className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-[2px] bg-fg border-2 border-fg">
+              {featured.map((p) => (
+                <li key={p.id} className="bg-bg">
+                  <Link href={`/providers/${p.id}`} className="flex items-center justify-between gap-3 p-4 h-full hover:bg-fg hover:text-bg">
+                    <span className="font-bold">{p.name}</span>
+                    <span aria-hidden="true" className="font-mono text-xs">→</span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+            <p className="mt-5 text-[15px] text-muted max-w-3xl">
+              Coding agents, IDEs, subscriptions and billing APIs — detected automatically. Nothing is enabled unless it is
+              found on your machine or you give it a key.{" "}
+              <Link href="/providers" className="link">
+                See all {count}
+              </Link>
+              .
+            </p>
+          </div>
+        </section>
+
         {/* PRIVACY */}
         <section className="rule-b inv">
           <div className="mx-auto max-w-[1240px] px-4 sm:px-6 py-12 sm:py-16 grid lg:grid-cols-[1fr_1.4fr] gap-10">
@@ -204,6 +292,32 @@ export default function Home() {
                   ))}
                 </ul>
               </div>
+            </div>
+          </div>
+        </section>
+
+        {/* FAQ */}
+        <section className="rule-b" aria-labelledby="faq">
+          <div className="mx-auto max-w-[1240px] px-4 sm:px-6 py-12 sm:py-16 grid grid-cols-1 lg:grid-cols-[1fr_2fr] gap-10">
+            <div>
+              <h2 id="faq" className="h-section text-4xl sm:text-5xl">Questions</h2>
+              <p className="mt-4 text-[15px] text-muted">
+                More in the <Link href="/docs" className="link">docs</Link> and{" "}
+                <Link href="/guides" className="link">guides</Link>.
+              </p>
+            </div>
+            <div className="grid gap-[2px] bg-fg border-2 border-fg">
+              {faq.map(([q, a], i) => (
+                <details key={q} className="bg-bg group" open={i < 2}>
+                  <summary className="cursor-pointer p-4 font-bold text-[17px] list-none flex justify-between gap-4">
+                    <h3>{q}</h3>
+                    <span aria-hidden="true" className="font-mono group-open:rotate-45 transition-transform">+</span>
+                  </summary>
+                  <p className="px-4 pb-4 text-[15px] leading-relaxed">
+                    <RichText text={a} />
+                  </p>
+                </details>
+              ))}
             </div>
           </div>
         </section>

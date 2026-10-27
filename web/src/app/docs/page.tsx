@@ -1,12 +1,21 @@
 import type { Metadata } from "next";
+import { pageSeo } from "@/lib/seo";
 import Link from "next/link";
 import { SiteFooter, SiteHeader } from "@/components/site-chrome";
 import { InstallSteps, appUrl } from "@/components/install-steps";
 import { getProviderDocs } from "@/lib/data/provider-docs";
+import { COMMANDS, COST_FORMULAS, NEVER_UPLOADED, UPLOADED } from "@/lib/content";
+import { JsonLd, breadcrumbs } from "@/components/json-ld";
+import { absUrl, installCommandFor } from "@/lib/seo";
+
+const TITLE = "Docs: install, CLI, cost & privacy";
+const DESCRIPTION =
+  "Install the Tally agent on macOS or Linux, full CLI reference, how API-equivalent value and real spend are computed, plan limits, privacy and all supported AI tools.";
 
 export const metadata: Metadata = {
-  title: "Docs",
-  description: "Install the Tally agent, CLI reference, how cost is computed, privacy and supported providers.",
+  title: TITLE,
+  description: DESCRIPTION,
+  ...pageSeo("/docs", TITLE, DESCRIPTION),
 };
 
 const TOC = [
@@ -18,26 +27,6 @@ const TOC = [
   ["providers", "Supported providers"],
 ];
 
-const COMMANDS: [string, string][] = [
-  ["tally login [--server URL]", "Link this machine: opens the browser, shows a code, saves a device token."],
-  ["tally logout", "Forget the device token on this machine."],
-  ["tally status", "Server, device, last sync and detected providers."],
-  ["tally sync [--dry-run] [--provider id]", "Collect and upload once. --dry-run prints the exact JSON payload instead."],
-  ["tally daemon", "Sync in a loop (default every 300s, jittered, exponential backoff)."],
-  [
-    "tally service install | uninstall | status",
-    "The installer sets this up for you. Runs the daemon via launchd (macOS), a systemd unit (Linux) or an @reboot cron entry where systemd is unavailable. It idles until you log in.",
-  ],
-  ["tally providers", "List every provider, whether it was detected and enabled."],
-  ["tally providers enable | disable <id>", "Turn a provider on or off."],
-  ["tally keys set <provider>", "Store an API key locally (prompted, no echo). Keys never leave the machine."],
-  ["tally keys ls | rm <provider>", "List (masked) or remove stored keys."],
-  [
-    "tally update [--check] [--force]",
-    "Install the latest version now. The background service also updates itself once a day (turn off with TALLY_AUTO_UPDATE=0 or \"auto_update\": false in config.json).",
-  ],
-  ["tally version", "Print the agent version."],
-];
 
 function H2({ id, n, children }: { id: string; n: string; children: React.ReactNode }) {
   return (
@@ -83,9 +72,11 @@ async function ProvidersTable() {
               </tr>
               {list.map((p) => (
                 <tr key={p.id}>
-                  <td className="font-bold truncate" title={p.id}>{p.id}</td>
+                  <td className="font-bold truncate" title={p.id}>
+                    <Link href={`/providers/${p.id}`} className="link">{p.id}</Link>
+                  </td>
                   <td className="max-w-[360px]">
-                    <div className="font-sans font-bold text-[14px]">{p.name}</div>
+                    <Link href={`/providers/${p.id}`} className="block font-sans font-bold text-[14px] hover:underline">{p.name}</Link>
                     {p.summary && (
                       <div className="text-[11px] text-muted truncate" title={p.summary}>
                         {p.summary}
@@ -107,7 +98,8 @@ async function ProvidersTable() {
         </table>
       </div>
       <p className="eyebrow mt-3">
-        {providers.length} providers · {source === "static" ? "core list" : "generated from the agent docs at build time"}
+        {providers.length} providers · {source === "static" ? "core list" : "generated from the agent docs at build time"} ·{" "}
+        <Link href="/providers" className="link">browse by tool</Link>
       </p>
     </>
   );
@@ -116,6 +108,33 @@ async function ProvidersTable() {
 export default function DocsPage() {
   return (
     <>
+      <JsonLd
+        data={[
+          {
+            "@type": "TechArticle",
+            headline: "Tally documentation",
+            description: DESCRIPTION,
+            url: absUrl("/docs"),
+            about: { "@type": "SoftwareApplication", name: "Tally", url: absUrl("/") },
+            proficiencyLevel: "Beginner",
+          },
+          {
+            "@type": "HowTo",
+            name: "Install Tally and start tracking AI usage",
+            totalTime: "PT1M",
+            tool: [{ "@type": "HowToTool", name: "Terminal (macOS or Linux)" }],
+            step: [
+              { "@type": "HowToStep", name: "Install the agent", text: `Run: ${installCommandFor()}` },
+              { "@type": "HowToStep", name: "Link the machine", text: "Run tally login and approve the code in your browser." },
+              { "@type": "HowToStep", name: "Check detection", text: "Run tally status or tally providers to see detected tools." },
+            ],
+          },
+          breadcrumbs([
+            ["Home", absUrl("/")],
+            ["Docs", absUrl("/docs")],
+          ]),
+        ]}
+      />
       <SiteHeader />
       <div className="mx-auto max-w-[1240px] w-full px-4 sm:px-6 grid grid-cols-1 lg:grid-cols-[220px_minmax(0,1fr)] gap-10 py-10 sm:py-14">
         <aside className="lg:sticky lg:top-24 self-start">
@@ -186,7 +205,7 @@ export default function DocsPage() {
             <div className="grid md:grid-cols-2 gap-[2px] bg-fg border-2 border-fg shadow-hard mb-5">
               <div className="bg-bg p-5">
                 <p className="label mb-2">API-equivalent value</p>
-                <p className="font-mono text-sm mb-3 border-2 border-fg p-2">Σ tokens × list price (per model)</p>
+                <p className="font-mono text-sm mb-3 border-2 border-fg p-2">{COST_FORMULAS.apiValue}</p>
                 <p className="text-[15px]">
                   What your usage would cost at public API prices — input, output, cache reads and cache writes priced
                   separately from a versioned pricing table (<Link href="/api/pricing" className="link">/api/pricing</Link>).
@@ -195,7 +214,7 @@ export default function DocsPage() {
               </div>
               <div className="inv p-5">
                 <p className="font-mono text-[11px] font-bold uppercase tracking-[0.1em] mb-2">Real spend</p>
-                <p className="font-mono text-sm mb-3 border-2 border-current p-2">plan $ × 12 ÷ 365 per day + billed API $</p>
+                <p className="font-mono text-sm mb-3 border-2 border-current p-2">{COST_FORMULAS.realSpend}</p>
                 <p className="text-[15px]">
                   Subscriptions are prorated per day. API-billed accounts use actual billed dollars where the provider
                   reports them, otherwise the API-equivalent estimate. Free accounts count as $0.
@@ -225,7 +244,7 @@ export default function DocsPage() {
               <div className="bg-bg p-5">
                 <p className="label mb-3">Uploaded</p>
                 <ul className="font-mono text-sm grid gap-1.5">
-                  {["Provider & model name", "Token & request counts", "Cost in USD", "Project folder basename", "Hostname, OS, arch", "Hour bucket timestamps", "Plan-limit % and reset time", "Account label, e.g. an email (renamable, hideable)"].map((x) => (
+                  {UPLOADED.map((x) => (
                     <li key={x}>+ {x}</li>
                   ))}
                 </ul>
@@ -233,7 +252,7 @@ export default function DocsPage() {
               <div className="bg-bg p-5 hatch-faint">
                 <p className="label mb-3">Never uploaded</p>
                 <ul className="font-mono text-sm grid gap-1.5">
-                  {["Prompts or completions", "Source code or diffs", "Full file paths", "API keys", "OAuth tokens", "Browser cookies"].map((x) => (
+                  {NEVER_UPLOADED.map((x) => (
                     <li key={x} className="line-through decoration-2">{x}</li>
                   ))}
                 </ul>

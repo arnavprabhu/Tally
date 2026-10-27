@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { NOINDEX } from "@/lib/seo";
 import { pageUser } from "@/lib/data/auth";
 import Link from "next/link";
 import { Suspense } from "react";
@@ -9,7 +10,7 @@ import { Countdown } from "@/components/countdown";
 import { osName } from "@/lib/data/format";
 import { approveAction, denyAction } from "./actions";
 
-export const metadata: Metadata = { title: "Approve machine" };
+export const metadata: Metadata = { title: "Approve machine", ...NOINDEX };
 
 const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
 

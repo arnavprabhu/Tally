@@ -1,10 +1,15 @@
 import type { Metadata } from "next";
+import { pageSeo } from "@/lib/seo";
 import Link from "next/link";
 import { LegalPage, Mail, Section, Table } from "@/components/legal";
 
+const TITLE = "Open-source notices";
+const DESCRIPTION = "Third-party open-source software included in the Tally agent and website, and their licenses.";
+
 export const metadata: Metadata = {
-  title: "Open-source notices",
-  description: "Third-party open-source software included in the Tally agent and website, and their licenses.",
+  title: TITLE,
+  description: DESCRIPTION,
+  ...pageSeo("/open-source", TITLE, DESCRIPTION),
 };
 
 const AGENT: [string, string, string][] = [

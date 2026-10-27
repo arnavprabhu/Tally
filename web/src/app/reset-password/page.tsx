@@ -1,9 +1,10 @@
 import type { Metadata } from "next";
+import { NOINDEX } from "@/lib/seo";
 import { Suspense } from "react";
 import { SiteHeader } from "@/components/site-chrome";
 import { ResetForm } from "./reset-form";
 
-export const metadata: Metadata = { title: "Reset password" };
+export const metadata: Metadata = { title: "Reset password", ...NOINDEX };
 
 export default function ResetPasswordPage() {
   return (

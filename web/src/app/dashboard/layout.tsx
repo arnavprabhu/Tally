@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
 import { maybeUser } from "@/lib/data/auth";
@@ -5,6 +6,9 @@ import { Logo } from "@/components/logo";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { DashNav } from "@/components/dashboard/nav";
 import { SignOutButton } from "@/components/sign-out-button";
+import { NOINDEX } from "@/lib/seo";
+
+export const metadata: Metadata = { ...NOINDEX };
 
 async function UserBox() {
   const user = await maybeUser();

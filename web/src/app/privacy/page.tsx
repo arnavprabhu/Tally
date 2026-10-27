@@ -1,11 +1,16 @@
 import type { Metadata } from "next";
+import { pageSeo } from "@/lib/seo";
 import Link from "next/link";
 import { LegalPage, List, H3, Mail, Section, Table } from "@/components/legal";
 import { LEGAL } from "@/lib/legal";
 
+const TITLE = "Privacy Policy";
+const DESCRIPTION = "What Tally collects, why, who processes it, how long it is kept and how to exercise your privacy rights.";
+
 export const metadata: Metadata = {
-  title: "Privacy Policy",
-  description: "What Tally collects, why, who processes it, how long it is kept and how to exercise your privacy rights.",
+  title: TITLE,
+  description: DESCRIPTION,
+  ...pageSeo("/privacy", TITLE, DESCRIPTION),
 };
 
 const TOC: [string, string][] = [

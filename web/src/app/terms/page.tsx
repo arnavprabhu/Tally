@@ -1,11 +1,16 @@
 import type { Metadata } from "next";
+import { pageSeo } from "@/lib/seo";
 import Link from "next/link";
 import { Caps, LegalPage, List, Mail, Section } from "@/components/legal";
 import { LEGAL } from "@/lib/legal";
 
+const TITLE = "Terms of Service";
+const DESCRIPTION = "The terms that apply when you use Tally, the tally agent and the dashboard.";
+
 export const metadata: Metadata = {
-  title: "Terms of Service",
-  description: "The terms that apply when you use Tally, the tally agent and the dashboard.",
+  title: TITLE,
+  description: DESCRIPTION,
+  ...pageSeo("/terms", TITLE, DESCRIPTION),
 };
 
 const TOC: [string, string][] = [

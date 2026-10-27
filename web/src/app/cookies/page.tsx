@@ -1,11 +1,16 @@
 import type { Metadata } from "next";
+import { pageSeo } from "@/lib/seo";
 import Link from "next/link";
 import { LegalPage, List, Mail, Section, Table } from "@/components/legal";
 import { AnalyticsToggle } from "./analytics-toggle";
 
+const TITLE = "Cookie Policy";
+const DESCRIPTION = "The cookies and browser storage Tally uses, why, and how to control them.";
+
 export const metadata: Metadata = {
-  title: "Cookie Policy",
-  description: "The cookies and browser storage Tally uses, why, and how to control them.",
+  title: TITLE,
+  description: DESCRIPTION,
+  ...pageSeo("/cookies", TITLE, DESCRIPTION),
 };
 
 const TOC: [string, string][] = [

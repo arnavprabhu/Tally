@@ -7,7 +7,7 @@ import { resolvePeriod } from "@/lib/data/period";
 import { fmtInt, fmtMultiplier, fmtRelative, fmtTokens, fmtUsd } from "@/lib/data/format";
 import { Legend, StackedBars } from "@/components/charts/stacked-bars";
 import { BreakdownTable } from "@/components/dashboard/breakdown-table";
-import { LimitCard } from "@/components/dashboard/limit-card";
+import { LimitGroupCard, groupLimits } from "@/components/dashboard/limit-card";
 import { PeriodPicker } from "@/components/dashboard/period-picker";
 import { ConnectFirstMachine, PageHeader, Panel } from "@/components/dashboard/ui";
 
@@ -52,6 +52,7 @@ export default async function OverviewPage({ searchParams }: PageProps<"/dashboa
   const mRaw = Array.isArray(sp.m) ? sp.m[0] : sp.m;
   const metric: Metric = mRaw === "real" || mRaw === "tokens" ? mRaw : "api";
   const ov = await getOverview(user.id, period, tz, metric);
+  const limitGroups = groupLimits(ov.limits);
 
   if (ov.deviceCount === 0 && !ov.hasAnyUsage) {
     return (
@@ -159,7 +160,7 @@ export default async function OverviewPage({ searchParams }: PageProps<"/dashboa
         <Panel
           className="mb-8"
           flush
-          title={`Plan limits · ${ov.limits.length} window${ov.limits.length === 1 ? "" : "s"}`}
+          title={`Plan limits · ${limitGroups.length} account${limitGroups.length === 1 ? "" : "s"} · ${ov.limits.length} window${ov.limits.length === 1 ? "" : "s"}`}
           right={
             <Link href="/dashboard/limits" className="btn btn-sm">
               History →
@@ -167,9 +168,9 @@ export default async function OverviewPage({ searchParams }: PageProps<"/dashboa
           }
         >
           <div className="overflow-hidden">
-            <div className="grid sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 -mr-[2px] -mb-[2px] [&>*]:border-r-2 [&>*]:border-b-2 [&>*]:border-fg">
-              {ov.limits.slice(0, 12).map((l) => (
-                <LimitCard key={l.id} l={l} />
+            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 -mr-[2px] -mb-[2px] [&>*]:border-r-2 [&>*]:border-b-2 [&>*]:border-fg">
+              {limitGroups.map((g) => (
+                <LimitGroupCard key={g.key} g={g} />
               ))}
             </div>
           </div>

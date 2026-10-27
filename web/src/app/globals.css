@@ -1,7 +1,11 @@
 @import "tailwindcss";
 
 /* ───────────────────────── TALLY — brutalist B/W design system ─────────────────────────
-   Pure black & white. Grays only for secondary/disabled text and grid lines.
+   Black & white first. Grays only for secondary/disabled text and grid lines.
+   One signal accent (orange) for primary actions, the brand mark, the lead chart
+   series and "running hot" states; red only for over-limit/destructive; green only
+   for the online dot. Text on accent is always black. Color never carries meaning
+   alone — hatching, labels and outlines still do.
    Square corners, 2px rules, hard offset shadows. Light is default; dark via
    prefers-color-scheme unless the user pinned a theme (html[data-theme]).          */
 
@@ -14,6 +18,10 @@
   --shadow: 4px 4px 0 0 var(--fg);
   --shadow-lg: 8px 8px 0 0 var(--fg);
   --rule: 2px;
+  --accent: #ff5a1f; /* black text on it: 6.7:1 */
+  --accent-ink: #000000;
+  --danger: #e5141b; /* white text on it: 4.7:1 */
+  --ok: #00a35c;
   color-scheme: light;
 }
 
@@ -24,6 +32,9 @@
     --muted: #a8a8a8; /* 8.9:1 on black */
     --faint: #6e6e6e;
     --grid: rgba(255, 255, 255, 0.1);
+    --accent: #ff6a2b;
+    --danger: #ff3b3b;
+    --ok: #2bd47d;
     color-scheme: dark;
   }
 }
@@ -34,6 +45,9 @@
   --muted: #a8a8a8;
   --faint: #6e6e6e;
   --grid: rgba(255, 255, 255, 0.1);
+  --accent: #ff6a2b;
+  --danger: #ff3b3b;
+  --ok: #2bd47d;
   color-scheme: dark;
 }
 
@@ -43,6 +57,10 @@
   --color-muted: var(--muted);
   --color-faint: var(--faint);
   --color-grid: var(--grid);
+  --color-accent: var(--accent);
+  --color-accent-ink: var(--accent-ink);
+  --color-danger: var(--danger);
+  --color-ok: var(--ok);
   --font-sans: var(--font-grotesk), ui-sans-serif, system-ui, sans-serif;
   --font-mono: var(--font-jbmono), ui-monospace, SFMono-Regular, Menlo, monospace;
   --shadow-hard: var(--shadow);
@@ -74,8 +92,8 @@ body {
 }
 
 ::selection {
-  background: var(--fg);
-  color: var(--bg);
+  background: var(--accent);
+  color: var(--accent-ink);
 }
 
 /* Thick, unmistakable keyboard focus */
@@ -146,6 +164,15 @@ body {
     background: var(--fg);
     color: var(--bg);
   }
+  /* signal highlight — use once or twice per screen, not as decoration */
+  .hl {
+    background: var(--accent);
+    color: var(--accent-ink);
+  }
+  .hl-danger {
+    background: var(--danger);
+    color: #ffffff;
+  }
   .rule-b {
     border-bottom: var(--rule) solid var(--fg);
   }
@@ -195,12 +222,22 @@ body {
     transform: none;
   }
   .btn-primary {
+    background: var(--accent);
+    color: var(--accent-ink);
+  }
+  .btn-primary:hover {
     background: var(--fg);
     color: var(--bg);
   }
-  .btn-primary:hover {
+  .btn-primary:disabled,
+  .btn-primary[aria-disabled="true"] {
     background: var(--bg);
-    color: var(--fg);
+    color: var(--faint);
+  }
+  .btn-danger:hover {
+    background: var(--danger);
+    border-color: var(--fg);
+    color: #ffffff;
   }
   .btn-sm {
     min-height: 30px;
@@ -400,6 +437,15 @@ body {
       -45deg,
       var(--fg) 0,
       var(--fg) 2px,
+      transparent 2px,
+      transparent 7px
+    );
+  }
+  .hatch-danger {
+    background-image: repeating-linear-gradient(
+      -45deg,
+      var(--danger) 0,
+      var(--danger) 2px,
       transparent 2px,
       transparent 7px
     );

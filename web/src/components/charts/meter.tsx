@@ -1,4 +1,4 @@
-/** Percent meter: 2px frame, solid fill, tick marks at 50/80%; ≥100% turns hatched. */
+/** Percent meter: 2px frame, solid fill, tick marks at 25/50/75%; ≥80% turns accent, ≥100% red hatch. */
 export function Meter({
   percent,
   label,
@@ -16,6 +16,7 @@ export function Meter({
   }
   const p = Math.max(0, Math.min(100, percent));
   const over = percent >= 100;
+  const hot = percent >= 80;
   return (
     <div
       className={`relative ${h} border-2 border-fg bg-bg`}
@@ -25,7 +26,7 @@ export function Meter({
       aria-valuemax={100}
       aria-valuenow={Math.round(percent)}
     >
-      <div className={`absolute inset-y-0 left-0 ${over ? "hatch" : "bg-fg"}`} style={{ width: `${p}%` }} />
+      <div className={`absolute inset-y-0 left-0 ${over ? "hatch-danger" : hot ? "bg-accent" : "bg-fg"}`} style={{ width: `${p}%` }} />
       {[25, 50, 75].map((t) => (
         <div
           key={t}

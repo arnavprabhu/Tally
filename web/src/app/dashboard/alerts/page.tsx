@@ -112,7 +112,7 @@ export default async function AlertsPage() {
                     </form>
                     <form action={deleteRule}>
                       <input type="hidden" name="id" value={r.id} />
-                      <SubmitButton className="btn btn-sm" pendingText="…" confirm={`Delete rule "${r.name}"?`}>
+                      <SubmitButton className="btn btn-sm btn-danger" pendingText="…" confirm={`Delete rule "${r.name}"?`}>
                         Delete
                       </SubmitButton>
                     </form>

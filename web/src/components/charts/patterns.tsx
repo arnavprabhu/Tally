@@ -1,5 +1,6 @@
 /**
- * Series fills for B/W charts. Series are told apart by texture, never color.
+ * Series fills for B/W charts. Series are told apart by texture; only the lead series
+ * gets the signal accent (still outlined, so it reads in grayscale too).
  * <PatternDefs/> is rendered once in the root layout (an invisible, zero-size SVG);
  * every chart references the patterns by id. Patterns use currentColor + var(--bg)
  * so they flip with the theme.
@@ -8,7 +9,7 @@
 const BG = { fill: "var(--bg)" } as const;
 
 export const SERIES_FILLS = [
-  "currentColor", // solid
+  "var(--accent)", // solid accent (lead series)
   "url(#tp-diag)", // diagonal hatch
   "var(--bg)", // outline only
   "url(#tp-cross)", // cross hatch

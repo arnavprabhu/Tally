@@ -24,7 +24,7 @@ export function InstallSteps({ compact = false }: { compact?: boolean }) {
           <div className="min-w-0">
             <div className="flex items-center gap-2 px-3 py-2">
               <code className="font-mono text-[13px] sm:text-sm flex-1 min-w-0 overflow-x-auto whitespace-nowrap py-1">
-                <span aria-hidden="true" className="text-muted select-none">
+                <span aria-hidden="true" className="text-accent font-bold select-none">
                   ${" "}
                 </span>
                 {s.cmd}

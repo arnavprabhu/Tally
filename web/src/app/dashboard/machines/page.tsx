@@ -86,7 +86,7 @@ export default async function MachinesPage() {
                       </td>
                       <td>
                         <span className={`tag ${st ? "tag-muted" : "tag-solid"}`}>
-                          <span aria-hidden="true">{st ? "○" : "●"}</span>
+                          <span aria-hidden="true" className={st ? "" : "text-ok"}>{st ? "○" : "●"}</span>
                           {st ? "Idle" : "Online"}
                         </span>
                       </td>

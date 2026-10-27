@@ -36,7 +36,7 @@ export function DashNav() {
                 <span className={`text-[10px] ${active ? "" : "text-muted"}`}>{it.n}</span>
                 {it.label}
                 {active && (
-                  <span className="ml-auto" aria-hidden="true">
+                  <span className="ml-auto text-accent" aria-hidden="true">
                     ■
                   </span>
                 )}

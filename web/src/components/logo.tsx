@@ -11,8 +11,8 @@ export function TallyMark({ size = 26, className = "" }: { size?: number; classN
       className={className}
       style={{ color: "currentColor" }}
     >
-      <rect x="0" y="0" width="28" height="28" fill="currentColor" />
-      <g stroke="var(--bg)" strokeWidth="2.5" strokeLinecap="square">
+      <rect x="1" y="1" width="26" height="26" fill="var(--accent)" stroke="var(--fg)" strokeWidth="2" />
+      <g stroke="var(--accent-ink)" strokeWidth="2.5" strokeLinecap="square">
         <line x1="7" y1="6" x2="7" y2="22" />
         <line x1="11.5" y1="6" x2="11.5" y2="22" />
         <line x1="16" y1="6" x2="16" y2="22" />

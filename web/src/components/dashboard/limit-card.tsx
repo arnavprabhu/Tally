@@ -27,7 +27,7 @@ export function LimitCard({ l, showAccount = true }: { l: LimitItem; showAccount
   const p = l.usedPercent;
   const hot = p != null && p >= 80;
   return (
-    <div className={`bg-bg p-4 grid gap-3 content-start ${hot ? "outline-[3px] outline-fg -outline-offset-[5px] outline-dashed" : ""}`}>
+    <div className={`bg-bg p-4 grid gap-3 content-start ${hot ? "outline-[3px] outline-accent -outline-offset-[5px] outline-dashed" : ""}`}>
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <p className="label truncate">
@@ -43,7 +43,7 @@ export function LimitCard({ l, showAccount = true }: { l: LimitItem; showAccount
         {isBalance(l) ? (
           <span className="font-mono text-2xl font-extrabold leading-none tabular-nums">{money(l, l.limit)}</span>
         ) : (
-          <span className={`font-mono text-3xl font-extrabold leading-none tabular-nums ${p != null && p >= 100 ? "inv px-1" : ""}`}>
+          <span className={`font-mono text-3xl font-extrabold leading-none tabular-nums ${p != null && p >= 100 ? "hl-danger px-1" : ""}`}>
             {p != null ? Math.round(p) : "—"}
             <span className="text-base">{p != null ? "%" : ""}</span>
           </span>

@@ -39,7 +39,7 @@ export default function Home() {
           <div className="mx-auto max-w-[1240px] px-4 sm:px-6 grid grid-cols-1 lg:grid-cols-[1.15fr_1fr] gap-0">
             <div className="py-12 sm:py-16 lg:pr-10 lg:border-r-2 border-fg">
               <p className="eyebrow mb-5">
-                <span className="inline-block w-2 h-2 bg-fg mr-2 align-middle blink" aria-hidden="true" />
+                <span className="inline-block w-2 h-2 bg-accent mr-2 align-middle blink" aria-hidden="true" />
                 AI usage & cost tracker · macOS + Linux
               </p>
               <h1 className="h-display text-[46px] sm:text-[76px] lg:text-[64px] xl:text-[80px]">
@@ -47,7 +47,7 @@ export default function Home() {
                 <br />
                 Every dollar.
                 <br />
-                <span className="inv px-2 -mx-2 inline-block mt-1">Every machine.</span>
+                <span className="hl px-2 -mx-2 inline-block mt-1">Every machine.</span>
               </h1>
               <p className="mt-8 max-w-xl text-lg leading-snug">
                 Tally runs quietly on each of your machines, reads the usage your AI tools already log, and

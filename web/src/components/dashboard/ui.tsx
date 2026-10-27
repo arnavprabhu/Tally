@@ -86,7 +86,7 @@ export function ConnectFirstMachine() {
           </p>
           <p className="eyebrow">
             Waiting for a machine
-            <span className="blink" aria-hidden="true">
+            <span className="blink text-accent" aria-hidden="true">
               _
             </span>
           </p>

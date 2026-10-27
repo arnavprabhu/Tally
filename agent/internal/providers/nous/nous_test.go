@@ -14,7 +14,7 @@ import (
 func p() core.Provider { pr, _ := core.Get(id); return pr }
 
 func isolate(t *testing.T) {
-	for _, k := range []string{"HERMES_HOME", "NOUS_PORTAL_BASE_URL", "HERMES_PORTAL_BASE_URL", "NOUS_PORTAL_ACCESS_TOKEN"} {
+	for _, k := range []string{"HERMES_HOME", "NOUS_PORTAL_BASE_URL", "HERMES_PORTAL_BASE_URL", "NOUS_PORTAL_ACCESS_TOKEN", "HERMES_SHARED_AUTH_DIR", "HERMES_DATA_DIR_SUFFIX"} {
 		t.Setenv(k, "")
 	}
 }

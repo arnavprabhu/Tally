@@ -39,7 +39,11 @@ func fetch(ctx context.Context, env *core.Env, r *gatewaykit.Result) error {
 			Currency string          `json:"currency"`
 		} `json:"available"`
 	}
-	if err := c.GetJSON(ctx, gatewaykit.BaseURL(env, defaultBase)+"/public/v1/balance", nil, &data); err != nil {
+	base, err := gatewaykit.BaseURL(env, defaultBase)
+	if err != nil {
+		return err
+	}
+	if err := c.GetJSON(ctx, base+"/public/v1/balance", nil, &data); err != nil {
 		return err
 	}
 	if data.Object != "balance" || data.Available.Value == nil || !strings.EqualFold(data.Available.Currency, "usd") {

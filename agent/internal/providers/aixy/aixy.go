@@ -30,7 +30,7 @@ func fetch(ctx context.Context, env *core.Env, r *gatewaykit.Result) error {
 	if err != nil {
 		return err
 	}
-	base := strings.TrimSuffix(gatewaykit.BaseURL(env, defaultBase, "AIXY_BASE_URL"), "/v1")
+	base := strings.TrimSuffix(gatewaykit.SelfHostedURL(env, defaultBase, "AIXY_BASE_URL"), "/v1")
 	c := gatewaykit.NewClient(env, "Aixy", gatewaykit.Bearer(key))
 	var d struct {
 		Object   string `json:"object"`

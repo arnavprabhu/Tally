@@ -55,7 +55,9 @@ func ProtoDecode(b []byte) ([]ProtoField, error) {
 			i += 8
 		case 2:
 			l, n, err := readVarint(b, i)
-			if err != nil || n+int(l) > len(b) || int(l) < 0 {
+			// Compare in uint64 against the bytes remaining *before* converting:
+			// int(l) can be negative, and n+int(l) can wrap, for hostile lengths.
+			if err != nil || l > uint64(len(b)-n) {
 				return out, errProto
 			}
 			f.Bytes = b[n : n+int(l)]

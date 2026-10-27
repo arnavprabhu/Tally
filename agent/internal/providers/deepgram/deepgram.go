@@ -50,7 +50,10 @@ func fetch(ctx context.Context, env *core.Env, r *gatewaykit.Result) error {
 	if err != nil {
 		return err
 	}
-	base := gatewaykit.BaseURL(env, defaultBase, "DEEPGRAM_API_URL")
+	base, err := gatewaykit.BaseURL(env, defaultBase, "DEEPGRAM_API_URL")
+	if err != nil {
+		return err
+	}
 	c := gatewaykit.NewClient(env, "Deepgram", map[string]string{"Authorization": "Token " + key})
 	var projects []project
 	if id := gatewaykit.Setting(env, "project_id", "DEEPGRAM_PROJECT_ID"); id != "" {

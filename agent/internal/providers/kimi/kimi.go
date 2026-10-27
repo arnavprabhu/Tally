@@ -13,6 +13,7 @@ import (
 
 	"github.com/arnavprabhu/tally/agent/internal/core"
 	"github.com/arnavprabhu/tally/agent/internal/providers/apikit"
+	"github.com/arnavprabhu/tally/agent/internal/providers/safehttp"
 )
 
 const id = "kimi"
@@ -41,15 +42,20 @@ var levelNames = map[string]string{
 	"LEVEL_ADVANCED":     "Allegro",
 }
 
-func baseURL(env *core.Env) string {
-	if b := apikit.Setting(env, "base_url", "KIMI_CODE_BASE_URL"); strings.HasPrefix(b, "https://") {
-		return strings.TrimRight(b, "/")
+// baseURL returns the API base; an override receives the API key, so it must stay on
+// kimi.com / kimi.ai over https (or be an exact loopback host).
+func baseURL(env *core.Env) (string, error) {
+	if b := apikit.Setting(env, "base_url", "KIMI_CODE_BASE_URL"); b != "" {
+		if err := safehttp.CheckVendorURL(b, "kimi.com", "kimi.ai"); err != nil {
+			return "", fmt.Errorf("kimi: base_url: %w", err)
+		}
+		return strings.TrimRight(b, "/"), nil
 	}
 	switch strings.ToLower(apikit.Setting(env, "region")) {
 	case "international", "intl", "global":
-		return "https://api.kimi.ai/coding/v1"
+		return "https://api.kimi.ai/coding/v1", nil
 	}
-	return "https://api.kimi.com/coding/v1"
+	return "https://api.kimi.com/coding/v1", nil
 }
 
 type detail struct {
@@ -119,9 +125,13 @@ func fetch(ctx context.Context, env *core.Env, r *apikit.Result) error {
 	if err != nil {
 		return err
 	}
+	base, err := baseURL(env)
+	if err != nil {
+		return err
+	}
 	c := apikit.NewClient(env, "Kimi Code", apikit.Bearer(key))
 	var resp usageResponse
-	if err := c.GetJSON(ctx, baseURL(env)+"/usages", nil, &resp); err != nil {
+	if err := c.GetJSON(ctx, base+"/usages", nil, &resp); err != nil {
 		return err
 	}
 	plan := ""

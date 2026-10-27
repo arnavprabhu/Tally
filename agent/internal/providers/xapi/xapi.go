@@ -32,7 +32,10 @@ func fetch(ctx context.Context, env *core.Env, r *gatewaykit.Result) error {
 	if err != nil {
 		return err
 	}
-	base := gatewaykit.BaseURL(env, defaultBase)
+	base, err := gatewaykit.BaseURL(env, defaultBase)
+	if err != nil {
+		return err
+	}
 	h := map[string]string{"Cookie": cookie}
 	if ct0 := gatewaykit.CookieValue(cookie, "ct0"); ct0 != "" {
 		h["X-CSRF-Token"] = ct0

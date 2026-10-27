@@ -37,7 +37,11 @@ func fetch(ctx context.Context, env *core.Env, r *gatewaykit.Result) error {
 			TotalAvailable *gatewaykit.Num `json:"totalAvailable"`
 		} `json:"data"`
 	}
-	if err := c.GetJSON(ctx, gatewaykit.BaseURL(env, defaultBase)+"/api/user/credits", nil, &d); err != nil {
+	base, err := gatewaykit.BaseURL(env, defaultBase)
+	if err != nil {
+		return err
+	}
+	if err := c.GetJSON(ctx, base+"/api/user/credits", nil, &d); err != nil {
 		return err
 	}
 	if !d.Success || d.Data == nil || d.Data.TotalAvailable == nil {

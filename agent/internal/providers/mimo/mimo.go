@@ -14,6 +14,7 @@ import (
 
 	"github.com/arnavprabhu/tally/agent/internal/core"
 	"github.com/arnavprabhu/tally/agent/internal/providers/apikit"
+	"github.com/arnavprabhu/tally/agent/internal/providers/safehttp"
 )
 
 const id = "mimo"
@@ -33,11 +34,19 @@ func init() {
 	})
 }
 
-func apiBase(env *core.Env) string {
-	if b := apikit.Setting(env, "api_url", "MIMO_API_URL"); strings.HasPrefix(b, "https://") {
-		return strings.TrimRight(b, "/")
+const defaultAPIBase = "https://platform.xiaomimimo.com/api/v1"
+
+// apiBase returns the API base; an override receives the console cookie, so it must
+// stay on xiaomimimo.com over https (or be an exact loopback host).
+func apiBase(env *core.Env) (string, error) {
+	b := apikit.Setting(env, "api_url", "MIMO_API_URL")
+	if b == "" {
+		return defaultAPIBase, nil
 	}
-	return "https://platform.xiaomimimo.com/api/v1"
+	if err := safehttp.CheckOverride(b, defaultAPIBase); err != nil {
+		return "", fmt.Errorf("mimo: api_url: %w", err)
+	}
+	return strings.TrimRight(b, "/"), nil
 }
 
 func fetch(ctx context.Context, env *core.Env, r *apikit.Result) error {
@@ -59,7 +68,10 @@ func fetch(ctx context.Context, env *core.Env, r *apikit.Result) error {
 		"Referer":         "https://platform.xiaomimimo.com/#/console/balance",
 		"User-Agent":      apikit.BrowserUA,
 	})
-	base := apiBase(env)
+	base, err := apiBase(env)
+	if err != nil {
+		return err
+	}
 	get := func(path string, out any) error {
 		resp, err := c.Do(ctx, apikit.Request{URL: base + path, NoRedirect: true})
 		if err != nil {

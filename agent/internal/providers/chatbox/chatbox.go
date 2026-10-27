@@ -58,7 +58,11 @@ func fetch(ctx context.Context, env *core.Env, r *gatewaykit.Result) error {
 			TokenNextRefreshTime string          `json:"token_next_refresh_time"`
 		} `json:"data"`
 	}
-	if err := c.GetJSON(ctx, gatewaykit.BaseURL(env, defaultBase)+"/api/license/detail/realtime", nil, &root); err != nil {
+	base, err := gatewaykit.BaseURL(env, defaultBase)
+	if err != nil {
+		return err
+	}
+	if err := c.GetJSON(ctx, base+"/api/license/detail/realtime", nil, &root); err != nil {
 		r.SetKeyAccount(key, "", core.BillingSubscription)
 		return err
 	}

@@ -87,7 +87,7 @@ Env overrides of provider keys: each API-key provider documents its env var (e.g
 ### Provider interface (agent/internal/core/provider.go — CONTRACT)
 Providers live in `agent/internal/providers/<id>/` and self-register in `init()` via `core.Register(...)`. Each provider group has one blank-import file `agent/internal/providers/all/<group>.go`. Providers must:
 - Be safe/no-op when the tool isn't installed (Detect → false).
-- Never trigger a macOS Keychain GUI prompt in the background daemon (use `security find-generic-password` only when `env.Interactive` is true OR the provider was explicitly enabled by the user; prefer files).
+- Never trigger a macOS Keychain GUI prompt in the background daemon (use `security find-generic-password` only when `env.Interactive` is true OR the user gave explicit per-provider Keychain opt-in via a documented provider option, e.g. `tally providers set claude keychain=1`; merely enabling a provider is not consent; prefer files).
 - Never read browser cookies (out of scope for v1).
 - Never send anything except via the returned Result.
 - Respect `ctx` timeouts (10s per HTTP call; whole Collect budget 60s).

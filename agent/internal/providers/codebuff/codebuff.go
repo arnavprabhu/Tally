@@ -14,6 +14,7 @@ import (
 
 	"github.com/arnavprabhu/tally/agent/internal/core"
 	"github.com/arnavprabhu/tally/agent/internal/providers/idekit"
+	"github.com/arnavprabhu/tally/agent/internal/providers/safehttp"
 )
 
 const id = "codebuff"
@@ -58,6 +59,10 @@ func fileToken(env *core.Env) string {
 func collect(ctx context.Context, env *core.Env) (*core.Result, error) {
 	base := apiBase
 	if u := idekit.Opt(env, "api_url", "CODEBUFF_API_URL"); u != "" {
+		// The override receives the Codebuff token: only codebuff.com hosts (or loopback).
+		if err := safehttp.CheckOverride(u, apiBase); err != nil {
+			return nil, idekit.Errf(id, "api_url: %v", err)
+		}
 		base = u
 	}
 	tok, session := idekit.Key(env), false

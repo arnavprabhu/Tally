@@ -111,6 +111,7 @@ func (s *Store) LoadBuckets(owner string) (*Buckets, error) {
 	if b.Items == nil {
 		b.Items = map[string]*BucketRecord{}
 	}
+	dropNilItems(b)
 	if b.Server != owner {
 		for _, r := range b.Items {
 			r.UploadedHash = ""
@@ -129,13 +130,25 @@ func (s *Store) ResetUploaded() error {
 	if err := s.ReadJSON(bucketsFile, b); err != nil {
 		return err
 	}
-	for _, r := range b.Items {
-		r.UploadedHash = ""
-	}
 	if b.Items == nil {
 		return nil
 	}
+	dropNilItems(b)
+	for _, r := range b.Items {
+		r.UploadedHash = ""
+	}
 	return s.SaveBuckets(b)
+}
+
+// dropNilItems removes null entries (a hand-edited or corrupt buckets.json can hold
+// {"items":{"k":null}}); every caller dereferences the records, so a nil one would
+// crash every sync with no way to recover short of deleting the file.
+func dropNilItems(b *Buckets) {
+	for k, r := range b.Items {
+		if r == nil {
+			delete(b.Items, k)
+		}
+	}
 }
 
 // Prune drops buckets older than cutoff.

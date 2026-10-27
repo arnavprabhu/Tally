@@ -16,6 +16,7 @@ import (
 
 	"github.com/arnavprabhu/tally/agent/internal/core"
 	"github.com/arnavprabhu/tally/agent/internal/providers/apikit"
+	"github.com/arnavprabhu/tally/agent/internal/providers/safehttp"
 )
 
 const (
@@ -70,11 +71,9 @@ func fetch(ctx context.Context, env *core.Env, r *apikit.Result) error {
 	if org == "" {
 		return fmt.Errorf("groq: session token is missing the organization claim")
 	}
-	api := strings.TrimRight(apikit.Setting(env, "api_url", "GROQ_API_URL"), "/")
-	if u, err := url.Parse(api); err != nil || u.Scheme != "https" || u.Host == "" {
-		api = defaultAPIURL
-	} else {
-		api = "https://" + u.Host
+	api, err := override(env, defaultAPIURL, "api_url", "GROQ_API_URL")
+	if err != nil {
+		return err
 	}
 	now := r.Now()
 	start := apikit.DayStart(now).AddDate(0, 0, -29)
@@ -128,9 +127,9 @@ func refreshJWT(ctx context.Context, env *core.Env, session string) (string, err
 	if pub == "" {
 		pub = defaultStytchToken
 	}
-	base := strings.TrimRight(apikit.Setting(env, "stytch_url", "GROQ_STYTCH_URL"), "/")
-	if base == "" || !strings.HasPrefix(base, "https://") {
-		base = defaultStytchURL
+	base, err := override(env, defaultStytchURL, "stytch_url", "GROQ_STYTCH_URL")
+	if err != nil {
+		return "", err
 	}
 	sdk := base64.StdEncoding.EncodeToString([]byte(`{"app":{"identifier":"console.groq.com"},"sdk":{"identifier":"Stytch.js Javascript SDK","version":"5.43.0"}}`))
 	c := apikit.NewClient(env, "Groq Stytch", map[string]string{
@@ -155,6 +154,21 @@ func refreshJWT(ctx context.Context, env *core.Env, session string) (string, err
 		return "", fmt.Errorf("groq: Stytch response missing session_jwt")
 	}
 	return strings.TrimSpace(out.Data.SessionJWT), nil
+}
+
+// override returns def or a configured host override (scheme://host only). Overrides
+// receive the session JWT / Stytch session, so they must stay on groq.com over https
+// (or be an exact loopback host); anything else is refused before any request.
+func override(env *core.Env, def, opt, envVar string) (string, error) {
+	raw := strings.TrimRight(apikit.Setting(env, opt, envVar), "/")
+	if raw == "" {
+		return def, nil
+	}
+	if err := safehttp.CheckOverride(raw, def); err != nil {
+		return "", fmt.Errorf("groq: %s: %w", opt, err)
+	}
+	u, _ := url.Parse(raw)
+	return u.Scheme + "://" + u.Host, nil
 }
 
 // orgID reads the routing claim (no signature verification; the API authenticates the token).

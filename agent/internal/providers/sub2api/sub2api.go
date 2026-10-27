@@ -37,7 +37,7 @@ func fetch(ctx context.Context, env *core.Env, r *gatewaykit.Result) error {
 	if err != nil {
 		return err
 	}
-	base := gatewaykit.BaseURL(env, "", "SUB2API_BASE_URL")
+	base := gatewaykit.SelfHostedURL(env, "", "SUB2API_BASE_URL")
 	if base == "" {
 		r.SetKeyAccount(key, "", core.BillingAPI)
 		return fmt.Errorf("sub2api: set the base URL (options.base_url or SUB2API_BASE_URL)")

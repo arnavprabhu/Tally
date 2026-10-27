@@ -40,7 +40,11 @@ func fetch(ctx context.Context, env *core.Env, r *gatewaykit.Result) error {
 	r.SetAccount("flora:"+ws, "Workspace "+ws, "", core.BillingAPI)
 	now := r.Now()
 	start := gatewaykit.MonthStart(now)
-	u := fmt.Sprintf("%s/api/v1/workspaces/%s/usage?start_date=%s&end_date=%s", gatewaykit.BaseURL(env, defaultBase), ws,
+	base, err := gatewaykit.BaseURL(env, defaultBase)
+	if err != nil {
+		return err
+	}
+	u := fmt.Sprintf("%s/api/v1/workspaces/%s/usage?start_date=%s&end_date=%s", base, ws,
 		start.Format("2006-01-02"), now.Format("2006-01-02"))
 	c := gatewaykit.NewClient(env, "FLORA", gatewaykit.Bearer(key))
 	var d struct {

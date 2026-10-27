@@ -16,6 +16,7 @@ import (
 
 	"github.com/arnavprabhu/tally/agent/internal/core"
 	"github.com/arnavprabhu/tally/agent/internal/providers/apikit"
+	"github.com/arnavprabhu/tally/agent/internal/providers/safehttp"
 )
 
 const id = "alibaba"
@@ -70,8 +71,11 @@ func fetch(ctx context.Context, env *core.Env, r *apikit.Result) error {
 		reg = "intl"
 	}
 	override := apikit.Setting(env, "quota_url", "ALIBABA_CODING_PLAN_QUOTA_URL")
-	if override != "" && !strings.HasPrefix(override, "https://") {
-		return fmt.Errorf("alibaba: quota URL override must use https://")
+	// The override receives the API key: only the console hosts' domains (or loopback).
+	if override != "" {
+		if err := safehttp.CheckVendorURL(override, "alibabacloud.com", "aliyun.com"); err != nil {
+			return fmt.Errorf("alibaba: quota URL override: %w", err)
+		}
 	}
 	c := apikit.NewClient(env, "Alibaba Coding Plan", map[string]string{
 		"Authorization":       "Bearer " + key,

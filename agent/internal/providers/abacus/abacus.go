@@ -62,7 +62,10 @@ func fetch(ctx context.Context, env *core.Env, r *gatewaykit.Result) error {
 	if err != nil {
 		return err
 	}
-	base := gatewaykit.BaseURL(env, defaultBase)
+	base, err := gatewaykit.BaseURL(env, defaultBase)
+	if err != nil {
+		return err
+	}
 	c := gatewaykit.NewClient(env, "Abacus AI", map[string]string{"Cookie": cookie})
 	var pts struct {
 		TotalComputePoints *gatewaykit.Num `json:"totalComputePoints"`

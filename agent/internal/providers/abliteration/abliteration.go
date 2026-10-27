@@ -36,7 +36,11 @@ func fetch(ctx context.Context, env *core.Env, r *gatewaykit.Result) error {
 			TotalUsage   *gatewaykit.Num `json:"total_usage"`
 		} `json:"data"`
 	}
-	if err := c.GetJSON(ctx, gatewaykit.BaseURL(env, defaultBase)+"/v1/credits", nil, &data); err != nil {
+	base, err := gatewaykit.BaseURL(env, defaultBase)
+	if err != nil {
+		return err
+	}
+	if err := c.GetJSON(ctx, base+"/v1/credits", nil, &data); err != nil {
 		return err
 	}
 	if data.Data == nil || data.Data.TotalCredits == nil || data.Data.TotalUsage == nil {

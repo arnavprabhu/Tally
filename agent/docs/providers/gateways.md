@@ -10,7 +10,11 @@ All are `Kind = api_key`: the credential is stored with `tally keys set <id>` (o
 env vars listed — config first, then env). `Detect` = credential present (no network probing).
 Extra per-provider settings go in `config.json → providers.<id>.options` (or the env vars shown).
 Every provider also honours `options.base_url` (API host override; required for self-hosted
-gateways).
+gateways). Because the override receives the credential, vendor (SaaS) providers only accept
+an https host on the vendor's own domain (e.g. `*.vercel.sh` for vercel) or an exact loopback
+host (`127.0.0.1`, `localhost`, `::1` — local proxies); anything else fails the provider before
+any request. Self-hosted providers (litellm, llmproxy, bifrost, sub2api, aixy, llmman,
+wayfinder) accept any http(s) URL: it is the user's own server.
 
 ## Data conventions
 

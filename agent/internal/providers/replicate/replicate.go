@@ -74,7 +74,10 @@ func fetch(ctx context.Context, env *core.Env, r *gatewaykit.Result) error {
 	if err != nil {
 		return err
 	}
-	base := gatewaykit.BaseURL(env, defaultBase)
+	base, err := gatewaykit.BaseURL(env, defaultBase)
+	if err != nil {
+		return err
+	}
 	c := gatewaykit.NewClient(env, "Replicate", map[string]string{"Cookie": cookie})
 	page, err := c.Get(ctx, base+"/account/billing", map[string]string{"Accept": "text/html"})
 	if err != nil {

@@ -33,7 +33,10 @@ func fetch(ctx context.Context, env *core.Env, r *gatewaykit.Result) error {
 	}
 	r.SetAccount("langdock:browser-session", "Langdock (browser session)", "", core.BillingSubscription)
 	input := url.QueryEscape(`{"0":{"json":null,"meta":{"values":["undefined"],"v":1}}}`)
-	base := gatewaykit.BaseURL(env, defaultBase)
+	base, err := gatewaykit.BaseURL(env, defaultBase)
+	if err != nil {
+		return err
+	}
 	c := gatewaykit.NewClient(env, "Langdock", map[string]string{"Cookie": cookie, "Referer": defaultBase + "/settings/account/usage"})
 	var raw []struct {
 		Error  json.RawMessage `json:"error"`

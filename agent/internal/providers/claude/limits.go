@@ -92,8 +92,14 @@ var keychainRead = func(ctx context.Context) ([]byte, error) {
 }
 
 // loadCreds reads the OAuth credentials read-only: the credentials file first; on macOS the
-// Keychain item only when running interactively or the user opted in (options keychain=1),
-// so the background daemon never triggers a Keychain prompt.
+// Keychain item only when running interactively or the user explicitly opted in for this
+// provider with `tally providers set claude keychain=1` (documented in
+// docs/providers/anthropic.md: macOS keeps Claude Code's token only in the Keychain).
+// That opt-in is deliberate consent: the daemon may then show the one-time SecurityAgent
+// prompt, which the user answers with "Always Allow". Without it the daemon never touches
+// the Keychain (SPEC invariant). Unlike idekit.KeychainAllowed — which is interactive-only
+// and has no daemon opt-in — this is the single per-provider exception; merely enabling the
+// provider (runtime.ExplicitOption) is NOT treated as Keychain consent.
 func loadCreds(ctx context.Context, env *core.Env) (*oauthCreds, string, error) {
 	var lastErr error
 	for _, p := range credentialPaths(env.Home, env.Options) {

@@ -85,6 +85,19 @@ func (s Spec) validate() error {
 
 func (s Spec) logPath() string { return filepath.Join(s.StateDir, "agent.log") }
 
+// EnsureLogFile creates the log (0600) if missing and tightens an existing one to 0600.
+// launchd/cron/systemd create StandardOutPath/append: targets under the default umask
+// (0644), and older installs left it that way; agent.log is private like the rest of
+// the state dir.
+func EnsureLogFile(path string) error {
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	return f.Chmod(0o600)
+}
+
 // Path returns the unit/plist path a fresh install would use.
 func Path(home string) string {
 	if goruntime.GOOS == "darwin" {
@@ -339,6 +352,9 @@ func startDetached(s Spec) error {
 		return err
 	}
 	defer logf.Close()
+	if err := logf.Chmod(0o600); err != nil { // O_CREATE's mode doesn't apply to an existing file
+		return err
+	}
 	cmd := exec.Command(s.Executable, "daemon")
 	cmd.Env = os.Environ()
 	for _, k := range sortedKeys(s.Env) {
@@ -413,6 +429,10 @@ func Install(s Spec) ([]string, error) {
 		return nil, err
 	}
 	if err := os.MkdirAll(s.StateDir, 0o700); err != nil {
+		return nil, err
+	}
+	// Pre-create the log 0600 so the service manager appends to it instead of creating it 0644.
+	if err := EnsureLogFile(s.logPath()); err != nil {
 		return nil, err
 	}
 	logs := "logs: " + s.logPath()

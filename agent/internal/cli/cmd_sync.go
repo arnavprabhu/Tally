@@ -315,8 +315,16 @@ func jitter(d time.Duration) time.Duration {
 }
 
 func rotateLog(path string) {
-	if st, err := os.Stat(path); err == nil && st.Size() > maxLogBytes {
+	st, err := os.Stat(path)
+	if err != nil {
+		return
+	}
+	if st.Size() > maxLogBytes {
 		_ = os.Truncate(path, 0)
+	}
+	// Keep agent.log private even if the service manager (or an older install) made it 0644.
+	if st.Mode().Perm() != 0o600 {
+		_ = os.Chmod(path, 0o600)
 	}
 }
 

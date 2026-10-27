@@ -42,7 +42,11 @@ func fetch(ctx context.Context, env *core.Env, r *gatewaykit.Result) error {
 			Limit *gatewaykit.Num `json:"limit"`
 		} `json:"key"`
 	}
-	if err := c.GetJSON(ctx, gatewaykit.BaseURL(env, defaultBase)+"/usage", nil, &d); err != nil {
+	base, err := gatewaykit.BaseURL(env, defaultBase)
+	if err != nil {
+		return err
+	}
+	if err := c.GetJSON(ctx, base+"/usage", nil, &d); err != nil {
 		return err
 	}
 	if d.Account == nil || d.Key == nil {

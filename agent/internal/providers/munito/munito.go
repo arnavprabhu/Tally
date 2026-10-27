@@ -29,7 +29,11 @@ func fetch(ctx context.Context, env *core.Env, r *gatewaykit.Result) error {
 	if err != nil {
 		return err
 	}
-	base := gatewaykit.BaseURL(env, defaultBase) + "/admin/v1"
+	base, err := gatewaykit.BaseURL(env, defaultBase)
+	if err != nil {
+		return err
+	}
+	base += "/admin/v1"
 	c := gatewaykit.NewClient(env, "Munito", gatewaykit.Bearer(key))
 	var org struct {
 		ID        gatewaykit.Str `json:"id"`

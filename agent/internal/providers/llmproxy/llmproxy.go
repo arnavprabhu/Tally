@@ -42,7 +42,7 @@ func fetch(ctx context.Context, env *core.Env, r *gatewaykit.Result) error {
 	if err != nil {
 		return err
 	}
-	base := gatewaykit.BaseURL(env, "", "LLM_PROXY_BASE_URL")
+	base := gatewaykit.SelfHostedURL(env, "", "LLM_PROXY_BASE_URL")
 	r.SetAccount("llmproxy:"+base+":"+core.AccountKey(key), "LLM Proxy "+gatewaykit.MaskKey(key), "", core.BillingAPI)
 	if base == "" {
 		return fmt.Errorf("llmproxy: set the proxy base URL (options.base_url or LLM_PROXY_BASE_URL)")

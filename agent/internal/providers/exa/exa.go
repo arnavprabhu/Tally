@@ -39,8 +39,12 @@ func fetch(ctx context.Context, env *core.Env, r *gatewaykit.Result) error {
 	}
 	now := r.Now().Truncate(time.Second)
 	start := gatewaykit.MonthStart(now)
+	base, err := gatewaykit.BaseURL(env, defaultBase)
+	if err != nil {
+		return err
+	}
 	u := fmt.Sprintf("%s/team-management/api-keys/%s/usage?start_date=%s&end_date=%s",
-		gatewaykit.BaseURL(env, defaultBase), url.PathEscape(id),
+		base, url.PathEscape(id),
 		url.QueryEscape(start.Format("2006-01-02T15:04:05.000Z")), url.QueryEscape(now.Format("2006-01-02T15:04:05.000Z")))
 	c := gatewaykit.NewClient(env, "Exa", map[string]string{"x-api-key": key})
 	var d struct {

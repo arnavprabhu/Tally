@@ -36,7 +36,11 @@ func fetch(ctx context.Context, env *core.Env, r *gatewaykit.Result) error {
 			Currency       string          `json:"currency"`
 		} `json:"credits"`
 	}
-	if err := c.GetJSON(ctx, gatewaykit.BaseURL(env, defaultBase)+"/v1/account/billing?expand=credits", nil, &data); err != nil {
+	base, err := gatewaykit.BaseURL(env, defaultBase)
+	if err != nil {
+		return err
+	}
+	if err := c.GetJSON(ctx, base+"/v1/account/billing?expand=credits", nil, &data); err != nil {
 		return err
 	}
 	if data.Username != "" {

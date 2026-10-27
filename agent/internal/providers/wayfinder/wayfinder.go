@@ -33,7 +33,7 @@ var Provider = &gatewaykit.Provider{
 func init() { gatewaykit.Register(Provider) }
 
 func fetch(ctx context.Context, env *core.Env, r *gatewaykit.Result) error {
-	base := gatewaykit.BaseURL(env, defaultBase, "WAYFINDER_GATEWAY_URL")
+	base := gatewaykit.SelfHostedURL(env, defaultBase, "WAYFINDER_GATEWAY_URL")
 	host, _ := os.Hostname()
 	c := gatewaykit.NewClient(env, "Wayfinder", nil)
 	var health struct {

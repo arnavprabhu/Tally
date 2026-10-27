@@ -2,6 +2,7 @@ package state
 
 import (
 	"errors"
+	"os"
 	"testing"
 	"time"
 )
@@ -41,4 +42,44 @@ func TestLock(t *testing.T) {
 		t.Fatal(err)
 	}
 	l2.Release()
+}
+
+// A hand-edited/corrupt buckets.json with null items must not crash the sync
+// (nil *BucketRecord deref) — null entries are treated as absent.
+func TestBucketsNullItems(t *testing.T) {
+	for _, owner := range []string{"other#dev", "srvA#dev1"} {
+		s, _ := New(t.TempDir())
+		raw := `{"server":"srvA#dev1","items":{"k":null,"ok":{"h":"2026-01-01T00:00:00Z","x":"h","u":"h"}}}`
+		if err := os.WriteFile(s.Path(bucketsFile), []byte(raw), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		func() {
+			defer func() {
+				if r := recover(); r != nil {
+					t.Fatalf("LoadBuckets(%s) panicked: %v", owner, r)
+				}
+			}()
+			b, err := s.LoadBuckets(owner)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, ok := b.Items["k"]; ok {
+				t.Fatal("null item should be dropped")
+			}
+			if b.Items["ok"] == nil {
+				t.Fatal("valid item lost")
+			}
+			b.Prune(time.Now()) // must not deref nil either
+		}()
+		func() {
+			defer func() {
+				if r := recover(); r != nil {
+					t.Fatalf("ResetUploaded panicked: %v", r)
+				}
+			}()
+			if err := s.ResetUploaded(); err != nil {
+				t.Fatal(err)
+			}
+		}()
+	}
 }

@@ -26,7 +26,7 @@ var Provider = &gatewaykit.Provider{
 func init() { gatewaykit.Register(Provider) }
 
 func baseURL(env *core.Env) string {
-	b := gatewaykit.BaseURL(env, "", "LITELLM_BASE_URL")
+	b := gatewaykit.SelfHostedURL(env, "", "LITELLM_BASE_URL")
 	return strings.TrimSuffix(b, "/v1")
 }
 

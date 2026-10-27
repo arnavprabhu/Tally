@@ -32,7 +32,7 @@ var Provider = &gatewaykit.Provider{
 func init() { gatewaykit.Register(Provider) }
 
 func baseURL(env *core.Env) string {
-	b := gatewaykit.BaseURL(env, defaultBase, "LLMMAN_HOST")
+	b := gatewaykit.SelfHostedURL(env, defaultBase, "LLMMAN_HOST")
 	if !strings.Contains(b, "://") {
 		b = "http://" + b
 		if !strings.Contains(strings.TrimPrefix(b, "http://"), ":") {

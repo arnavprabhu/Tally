@@ -37,7 +37,11 @@ func fetch(ctx context.Context, env *core.Env, r *gatewaykit.Result) error {
 	if err != nil {
 		return err
 	}
-	base := gatewaykit.BaseURL(env, defaultBase) + "/api/v1/management/"
+	base, err := gatewaykit.BaseURL(env, defaultBase)
+	if err != nil {
+		return err
+	}
+	base += "/api/v1/management/"
 	c := gatewaykit.NewClient(env, "ZenMux", gatewaykit.Bearer(key))
 	var env1 struct {
 		Success bool `json:"success"`

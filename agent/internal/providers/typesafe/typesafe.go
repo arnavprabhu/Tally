@@ -103,7 +103,10 @@ func fetch(ctx context.Context, env *core.Env, r *gatewaykit.Result) error {
 		return err
 	}
 	r.SetAccount("typesafe:browser-session", "TypeSafe (browser session)", "", core.BillingAPI)
-	base := gatewaykit.BaseURL(env, defaultBase)
+	base, err := gatewaykit.BaseURL(env, defaultBase)
+	if err != nil {
+		return err
+	}
 	c := gatewaykit.NewClient(env, "TypeSafe", map[string]string{"Cookie": cookie, "User-Agent": userAgent})
 	cacheMu.Lock()
 	id := cachedActID

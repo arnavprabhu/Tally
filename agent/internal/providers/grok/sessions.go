@@ -220,7 +220,7 @@ func sessionEvents(env *core.Env) []core.UsageEvent {
 			if up := filepath.Join(dir, "updates.jsonl"); kit.Exists(up) {
 				evs, err = kit.CachedEvents(env, up, func() ([]core.UsageEvent, error) { return parseUpdates(up, sid, project) })
 				if err != nil {
-					kit.Logf(env, "[grok] %s: %v", up, err)
+					kit.Logf(env, "session %s/%s: %v", sid, filepath.Base(up), err) // never the full path (SPEC)
 				}
 			}
 			if len(evs) == 0 {

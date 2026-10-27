@@ -78,7 +78,11 @@ func fetch(ctx context.Context, env *core.Env, r *gatewaykit.Result) error {
 			} `json:"ai_tokens"`
 		} `json:"plan_info"`
 	}
-	u := gatewaykit.BaseURL(env, defaultBase) + "/v3/projects/usage?project_id=" + url.QueryEscape(project)
+	base, err := gatewaykit.BaseURL(env, defaultBase)
+	if err != nil {
+		return err
+	}
+	u := base + "/v3/projects/usage?project_id=" + url.QueryEscape(project)
 	if err := c.GetJSON(ctx, u, map[string]string{"Origin": "https://app.cosmicjs.com"}, &d); err != nil {
 		return err
 	}

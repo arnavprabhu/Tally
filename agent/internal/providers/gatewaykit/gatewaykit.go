@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/arnavprabhu/tally/agent/internal/core"
+	"github.com/arnavprabhu/tally/agent/internal/providers/safehttp"
 )
 
 // FetchFunc collects one provider's data.
@@ -74,8 +75,27 @@ func Setting(env *core.Env, opt string, envVars ...string) string {
 	return ""
 }
 
-// BaseURL returns Setting(env, "base_url", envVars...) or def, without trailing slashes.
-func BaseURL(env *core.Env, def string, envVars ...string) string {
+// BaseURL returns the API base of a vendor (SaaS) provider, without trailing slashes:
+// def, or the options.base_url / envVars override. The override receives the
+// provider's key/cookie, so it must stay on def's domain over https (or be an exact
+// loopback host — local proxies, tests); anything else is an error and no request is
+// made. A hijacked env var or config entry must not become a credential-exfil primitive.
+func BaseURL(env *core.Env, def string, envVars ...string) (string, error) {
+	b := Setting(env, "base_url", envVars...)
+	if b == "" {
+		return strings.TrimRight(def, "/"), nil
+	}
+	if err := safehttp.CheckOverride(b, def); err != nil {
+		return "", fmt.Errorf("base_url override: %w", err)
+	}
+	return strings.TrimRight(b, "/"), nil
+}
+
+// SelfHostedURL returns the base URL of a self-hosted provider (LiteLLM, LLM Proxy,
+// Bifrost, sub2api, a self-hosted Aixy, local daemons): Setting(env, "base_url",
+// envVars...) or def, without trailing slashes. There is no vendor host to pin: the
+// configured URL is the user's own server and the key is that server's key.
+func SelfHostedURL(env *core.Env, def string, envVars ...string) string {
 	b := Setting(env, "base_url", envVars...)
 	if b == "" {
 		b = def

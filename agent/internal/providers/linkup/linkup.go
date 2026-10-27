@@ -33,7 +33,11 @@ func fetch(ctx context.Context, env *core.Env, r *gatewaykit.Result) error {
 	var data struct {
 		Balance *gatewaykit.Num `json:"balance"`
 	}
-	if err := c.GetJSON(ctx, gatewaykit.BaseURL(env, defaultBase)+"/v1/credits/balance", nil, &data); err != nil {
+	base, err := gatewaykit.BaseURL(env, defaultBase)
+	if err != nil {
+		return err
+	}
+	if err := c.GetJSON(ctx, base+"/v1/credits/balance", nil, &data); err != nil {
 		return err
 	}
 	if data.Balance == nil {

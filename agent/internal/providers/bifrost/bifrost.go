@@ -111,7 +111,7 @@ func fetch(ctx context.Context, env *core.Env, r *gatewaykit.Result) error {
 	if err != nil {
 		return err
 	}
-	base := gatewaykit.BaseURL(env, "", "BIFROST_BASE_URL")
+	base := gatewaykit.SelfHostedURL(env, "", "BIFROST_BASE_URL")
 	if base == "" {
 		r.SetKeyAccount(key, "", core.BillingAPI)
 		return fmt.Errorf("bifrost: set the gateway base URL (options.base_url or BIFROST_BASE_URL)")

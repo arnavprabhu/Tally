@@ -57,7 +57,11 @@ func fetch(ctx context.Context, env *core.Env, r *gatewaykit.Result) error {
 			} `json:"dimensions"`
 		} `json:"result"`
 	}
-	if err := c.GetJSON(ctx, gatewaykit.BaseURL(env, defaultBase)+"/usage/v2/usage-overview/", nil, &body); err != nil {
+	base, err := gatewaykit.BaseURL(env, defaultBase)
+	if err != nil {
+		return err
+	}
+	if err := c.GetJSON(ctx, base+"/usage/v2/usage-overview/", nil, &body); err != nil {
 		return err
 	}
 	d := body.Result

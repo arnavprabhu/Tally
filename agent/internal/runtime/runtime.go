@@ -31,7 +31,8 @@ const (
 	LedgerRetention = 120 * 24 * time.Hour
 	DetectTimeout   = 3 * time.Second
 	// ExplicitOption is set in Env.Options when the user explicitly enabled the provider
-	// (`tally providers enable <id>`); providers may treat it as consent for Keychain reads.
+	// (`tally providers enable <id>`). It is NOT Keychain consent: daemon Keychain reads
+	// need a documented per-provider opt-in option (e.g. claude keychain=1; see SPEC.md).
 	ExplicitOption = "tally.explicitly_enabled"
 )
 
@@ -89,9 +90,12 @@ func (r *Runtime) now() time.Time {
 	return time.Now()
 }
 
+// logf is the single sink for runtime and provider log lines (agent.log): user file
+// paths are reduced to their basename here (SPEC privacy invariant), so providers that
+// log a path or an *os.PathError can't leak directory names.
 func (r *Runtime) logf(format string, args ...any) {
 	if r.Logf != nil {
-		r.Logf(format, args...)
+		r.Logf("%s", core.RedactPaths(fmt.Sprintf(format, args...), r.home()))
 	}
 }
 
@@ -361,9 +365,9 @@ func (r *Runtime) Sync(ctx context.Context, opt SyncOptions) (*SyncResult, error
 		ps.LastRun = now.UTC()
 		psum := state.ProviderSummary{ID: run.ID, Millis: run.Duration.Milliseconds()}
 		if run.Err != nil {
-			psum.Error = run.Err.Error()
+			psum.Error = core.RedactPaths(run.Err.Error(), r.home()) // persisted + shown by `tally status`
 			ps.LastError = psum.Error
-			r.logf("[%s] error: %v", run.ID, run.Err)
+			r.logf("[%s] error: %s", run.ID, psum.Error)
 		} else {
 			ps.LastError = ""
 		}

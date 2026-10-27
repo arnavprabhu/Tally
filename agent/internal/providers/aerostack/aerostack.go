@@ -40,7 +40,11 @@ func fetch(ctx context.Context, env *core.Env, r *gatewaykit.Result) error {
 			} `json:"ai_tokens"`
 		} `json:"usage"`
 	}
-	if err := c.GetJSON(ctx, gatewaykit.BaseURL(env, defaultBase)+"/api/billing/usage", nil, &d); err != nil {
+	base, err := gatewaykit.BaseURL(env, defaultBase)
+	if err != nil {
+		return err
+	}
+	if err := c.GetJSON(ctx, base+"/api/billing/usage", nil, &d); err != nil {
 		return err
 	}
 	r.SetKeyAccount(key, d.Tier, core.BillingSubscription)

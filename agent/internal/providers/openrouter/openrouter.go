@@ -13,6 +13,7 @@ import (
 
 	"github.com/arnavprabhu/tally/agent/internal/core"
 	"github.com/arnavprabhu/tally/agent/internal/providers/apikit"
+	"github.com/arnavprabhu/tally/agent/internal/providers/safehttp"
 )
 
 const (
@@ -75,6 +76,9 @@ func fetch(ctx context.Context, env *core.Env, r *apikit.Result) error {
 	base := strings.TrimRight(apikit.Setting(env, "base_url", "OPENROUTER_API_URL"), "/")
 	if base == "" {
 		base = defaultBase
+	} else if err := safehttp.CheckOverride(base, defaultBase); err != nil {
+		// The override receives the API key: only openrouter.ai hosts (or loopback).
+		return fmt.Errorf("openrouter: base_url: %w", err)
 	}
 	headers := apikit.Bearer(key)
 	headers["X-Title"] = firstNonEmpty(apikit.Setting(env, "x_title", "OPENROUTER_X_TITLE"), "Tally")

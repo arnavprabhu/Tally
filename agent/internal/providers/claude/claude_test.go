@@ -289,7 +289,15 @@ func TestKeychainGating(t *testing.T) {
 	if c, _, _ := loadCreds(context.Background(), env); c != nil || called != 0 {
 		t.Fatal("daemon mode must not read the keychain")
 	}
-	env.Options["keychain"] = "1"
+	// Merely enabling the provider (runtime.ExplicitOption) is not Keychain consent,
+	// nor is any value other than the documented keychain=1.
+	for k, v := range map[string]string{"tally.explicitly_enabled": "true", "keychain": "on"} {
+		env.Options = map[string]string{k: v}
+		if c, _, _ := loadCreds(context.Background(), env); c != nil || called != 0 {
+			t.Fatalf("daemon with %s=%s must not read the keychain", k, v)
+		}
+	}
+	env.Options = map[string]string{"keychain": "1"}
 	if c, src, _ := loadCreds(context.Background(), env); c == nil || src != "keychain" || called != 1 {
 		t.Fatal("keychain=1 should allow the keychain read")
 	}

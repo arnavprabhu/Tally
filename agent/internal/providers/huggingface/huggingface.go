@@ -83,7 +83,10 @@ func fetch(ctx context.Context, env *core.Env, r *gatewaykit.Result) error {
 	if tok == "" {
 		return fmt.Errorf("huggingface: no token — run `tally keys set huggingface`, set HF_TOKEN, or `hf auth login`")
 	}
-	base := gatewaykit.BaseURL(env, defaultBase)
+	base, err := gatewaykit.BaseURL(env, defaultBase)
+	if err != nil {
+		return err
+	}
 	c := gatewaykit.NewClient(env, "Hugging Face", gatewaykit.Bearer(tok))
 
 	// Identity first (best effort).

@@ -38,7 +38,11 @@ func fetch(ctx context.Context, env *core.Env, r *gatewaykit.Result) error {
 		IsFreeTier       *bool           `json:"is_free_tier"`
 		CreditsResetAt   string          `json:"credits_reset_at"`
 	}
-	if err := c.GetJSON(ctx, gatewaykit.BaseURL(env, defaultBase)+"/v1/auth/me", nil, &data); err != nil {
+	base, err := gatewaykit.BaseURL(env, defaultBase)
+	if err != nil {
+		return err
+	}
+	if err := c.GetJSON(ctx, base+"/v1/auth/me", nil, &data); err != nil {
 		return err
 	}
 	plan := ""

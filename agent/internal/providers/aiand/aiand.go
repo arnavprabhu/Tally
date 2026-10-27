@@ -43,7 +43,10 @@ func fetch(ctx context.Context, env *core.Env, r *gatewaykit.Result) error {
 		return err
 	}
 	r.SetKeyAccount(key, "", core.BillingAPI)
-	base := gatewaykit.BaseURL(env, defaultBase)
+	base, err := gatewaykit.BaseURL(env, defaultBase)
+	if err != nil {
+		return err
+	}
 	c := gatewaykit.NewClient(env, "ai&", gatewaykit.Bearer(key))
 	after, afterID := "", ""
 	nonUSD := false

@@ -31,7 +31,10 @@ func fetch(ctx context.Context, env *core.Env, r *gatewaykit.Result) error {
 		return err
 	}
 	r.SetAccount("parallel:browser-session", "Parallel (browser session)", "", core.BillingAPI)
-	base := gatewaykit.BaseURL(env, defaultBase)
+	base, err := gatewaykit.BaseURL(env, defaultBase)
+	if err != nil {
+		return err
+	}
 	c := gatewaykit.NewClient(env, "Parallel", map[string]string{"Cookie": cookie, "Origin": defaultBase})
 	resp, err := c.Do(ctx, "POST", base+"/api/rpc/billing/payments/refresh-balance", map[string]any{}, nil)
 	if err != nil {

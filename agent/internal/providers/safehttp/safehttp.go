@@ -157,3 +157,29 @@ func splitHost(scheme, hostport string) (string, string) {
 	}
 	return strings.ToLower(strings.TrimSuffix(strings.Trim(host, "[]"), ".")), port
 }
+
+// VendorDomain returns the registrable domain (last two labels) of a built-in default
+// endpoint, e.g. "https://ai-gateway.vercel.sh" → "vercel.sh". Only call it on
+// compile-time vendor defaults, never on user input.
+func VendorDomain(def string) string {
+	u, err := url.Parse(def)
+	if err != nil {
+		return ""
+	}
+	labels := strings.Split(strings.ToLower(strings.TrimSuffix(u.Hostname(), ".")), ".")
+	if len(labels) < 2 {
+		return strings.Join(labels, ".")
+	}
+	return strings.Join(labels[len(labels)-2:], ".")
+}
+
+// CheckOverride validates a configured/env override of the vendor default def that
+// will receive a credential: it must stay on def's domain (or extra domains) over
+// https, or be an exact loopback host (see CheckVendorURL).
+func CheckOverride(raw, def string, extra ...string) error {
+	domains := extra
+	if d := VendorDomain(def); d != "" {
+		domains = append([]string{d}, extra...)
+	}
+	return CheckVendorURL(raw, domains...)
+}

@@ -119,3 +119,31 @@ func TestCheckVendorURL(t *testing.T) {
 		}
 	}
 }
+
+func TestCheckOverride(t *testing.T) {
+	if d := VendorDomain("https://ai-gateway.vercel.sh/v1"); d != "vercel.sh" {
+		t.Fatalf("VendorDomain = %q", d)
+	}
+	ok := []string{
+		"https://ai-gateway.vercel.sh", "https://eu.vercel.sh/x", "https://VERCEL.SH.",
+		"http://127.0.0.1:8080", "http://localhost", "https://[::1]:9",
+	}
+	for _, u := range ok {
+		if err := CheckOverride(u, "https://ai-gateway.vercel.sh"); err != nil {
+			t.Errorf("%s refused: %v", u, err)
+		}
+	}
+	bad := []string{
+		"https://evil.example", "http://ai-gateway.vercel.sh", "https://vercel.sh.evil.example",
+		"https://evilvercel.sh", "https://user:pw@vercel.sh", "https://localhost.evil.example",
+		"ftp://vercel.sh", "vercel.sh", "", "https://127.0.0.1.nip.io",
+	}
+	for _, u := range bad {
+		if err := CheckOverride(u, "https://ai-gateway.vercel.sh"); err == nil {
+			t.Errorf("%s accepted", u)
+		}
+	}
+	if err := CheckOverride("https://api.z.ai", "https://open.bigmodel.cn", "z.ai"); err != nil {
+		t.Errorf("extra domain refused: %v", err)
+	}
+}

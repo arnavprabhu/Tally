@@ -16,6 +16,7 @@ import (
 
 	"github.com/arnavprabhu/tally/agent/internal/core"
 	"github.com/arnavprabhu/tally/agent/internal/providers/apikit"
+	"github.com/arnavprabhu/tally/agent/internal/providers/safehttp"
 )
 
 const id = "chutes"
@@ -279,6 +280,8 @@ func parse(v any) *parsed {
 	return p
 }
 
+const defaultBase = "https://api.chutes.ai"
+
 func fetch(ctx context.Context, env *core.Env, r *apikit.Result) error {
 	key, err := apikit.RequireKey(env, id)
 	if err != nil {
@@ -286,7 +289,10 @@ func fetch(ctx context.Context, env *core.Env, r *apikit.Result) error {
 	}
 	base := strings.TrimRight(apikit.Setting(env, "base_url", "CHUTES_API_URL"), "/")
 	if base == "" {
-		base = "https://api.chutes.ai"
+		base = defaultBase
+	} else if err := safehttp.CheckOverride(base, defaultBase); err != nil {
+		// The override receives the API key: only chutes.ai hosts (or loopback).
+		return fmt.Errorf("chutes: base_url: %w", err)
 	}
 	c := apikit.NewClient(env, "Chutes", apikit.Bearer(key))
 	get := func(path string) (any, error) {

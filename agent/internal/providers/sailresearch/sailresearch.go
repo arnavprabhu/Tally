@@ -40,7 +40,11 @@ func fetch(ctx context.Context, env *core.Env, r *gatewaykit.Result) error {
 		PeriodSpend        *gatewaykit.Num `json:"period_spend"` // cents
 		EffectiveRange     string          `json:"effective_range"`
 	}
-	if err := c.GetJSON(ctx, gatewaykit.BaseURL(env, defaultBase)+"/v2/usage/summary?range=30d", nil, &d); err != nil {
+	base, err := gatewaykit.BaseURL(env, defaultBase)
+	if err != nil {
+		return err
+	}
+	if err := c.GetJSON(ctx, base+"/v2/usage/summary?range=30d", nil, &d); err != nil {
 		return err
 	}
 	if d.Object != "usage.summary" {

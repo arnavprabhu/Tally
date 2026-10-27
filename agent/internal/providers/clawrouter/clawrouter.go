@@ -34,7 +34,10 @@ func fetch(ctx context.Context, env *core.Env, r *gatewaykit.Result) error {
 	if err != nil {
 		return err
 	}
-	base := gatewaykit.BaseURL(env, defaultBase, "CLAWROUTER_BASE_URL")
+	base, err := gatewaykit.BaseURL(env, defaultBase, "CLAWROUTER_BASE_URL")
+	if err != nil {
+		return err
+	}
 	if !strings.HasSuffix(base, "/v1") {
 		base += "/v1"
 	}

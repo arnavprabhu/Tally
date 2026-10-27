@@ -41,7 +41,10 @@ func fetch(ctx context.Context, env *core.Env, r *gatewaykit.Result) error {
 	if err != nil {
 		return err
 	}
-	base := gatewaykit.BaseURL(env, defaultBase, "ELEVENLABS_API_URL")
+	base, err := gatewaykit.BaseURL(env, defaultBase, "ELEVENLABS_API_URL")
+	if err != nil {
+		return err
+	}
 	base = strings.TrimSuffix(base, "/v1")
 	c := gatewaykit.NewClient(env, "ElevenLabs", map[string]string{"xi-api-key": key})
 	var s subscription

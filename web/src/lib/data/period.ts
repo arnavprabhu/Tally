@@ -1,7 +1,7 @@
 // Time-zone aware period math (no deps). All instants are UTC Dates; "days" are
 // YYYY-MM-DD strings in the user's zone; "hours" are YYYY-MM-DDTHH in the user's zone.
 
-export type PeriodKey = "today" | "7d" | "30d" | "month" | "custom";
+export type PeriodKey = "today" | "7d" | "30d" | "month" | "all" | "custom";
 
 export type Period = {
   key: PeriodKey;
@@ -97,9 +97,18 @@ export function daysBetween(fromDay: string, toDay: string): string[] {
 type SP = Record<string, string | string[] | undefined>;
 const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
 
-export function resolvePeriod(sp: SP, tz: string, now: Date): Period {
+/** Is this the all-time period? (The caller then looks up `firstDay` for resolvePeriod.) */
+export function isAllTime(sp: SP): boolean {
+  return one(sp.p) === "all";
+}
+
+/**
+ * `firstDay` (local YYYY-MM-DD of the user's earliest usage) bounds the "all" period;
+ * without it "all" falls back to the last 30 days.
+ */
+export function resolvePeriod(sp: SP, tz: string, now: Date, opts: { firstDay?: string | null } = {}): Period {
   const raw = one(sp.p) ?? "30d";
-  const key: PeriodKey = (["today", "7d", "30d", "month", "custom"] as const).includes(
+  const key: PeriodKey = (["today", "7d", "30d", "month", "all", "custom"] as const).includes(
     raw as PeriodKey,
   )
     ? (raw as PeriodKey)
@@ -123,6 +132,10 @@ export function resolvePeriod(sp: SP, tz: string, now: Date): Period {
     case "month":
       fromDay = today.slice(0, 8) + "01";
       label = "This month";
+      break;
+    case "all":
+      fromDay = opts.firstDay && DAY_RE.test(opts.firstDay) && opts.firstDay <= today ? opts.firstDay : addDays(today, -29);
+      label = "All time";
       break;
     case "custom": {
       const f = one(sp.from);

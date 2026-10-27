@@ -6,6 +6,7 @@ const OPTS: { key: PeriodKey; label: string }[] = [
   { key: "7d", label: "7D" },
   { key: "30d", label: "30D" },
   { key: "month", label: "Month" },
+  { key: "all", label: "All time" },
 ];
 
 export function PeriodPicker({

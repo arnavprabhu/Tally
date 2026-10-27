@@ -4,8 +4,9 @@
    Black & white first. Grays only for secondary/disabled text and grid lines.
    One signal accent (orange) for primary actions, the brand mark, the lead chart
    series and "running hot" states; red only for over-limit/destructive; green only
-   for the online dot. Text on accent is always black. Color never carries meaning
-   alone — hatching, labels and outlines still do.
+   for the online dot. Text on accent is always black. Chart series use the
+   categorical --s0…--s9 palette (lead series = accent); legends and hover tooltips
+   always name the series, so color never carries meaning alone.
    Square corners, 2px rules, hard offset shadows. Light is default; dark via
    prefers-color-scheme unless the user pinned a theme (html[data-theme]).          */
 
@@ -22,6 +23,17 @@
   --accent-ink: #000000;
   --danger: #e5141b; /* white text on it: 4.7:1 */
   --ok: #00a35c;
+  /* chart series (tuned for contrast on white) */
+  --s0: var(--accent);
+  --s1: #1f6feb;
+  --s2: #12a36b;
+  --s3: #8b45d6;
+  --s4: #c99700;
+  --s5: #d63d8a;
+  --s6: #0e9fb8;
+  --s7: #6e9e00;
+  --s8: #64748b;
+  --s9: #a8642d;
   color-scheme: light;
 }
 
@@ -35,6 +47,15 @@
     --accent: #ff6a2b;
     --danger: #ff3b3b;
     --ok: #2bd47d;
+    --s1: #4ea8ff;
+    --s2: #3ddc97;
+    --s3: #b98cff;
+    --s4: #facc15;
+    --s5: #f472b6;
+    --s6: #22d3ee;
+    --s7: #a3e635;
+    --s8: #94a3b8;
+    --s9: #e0a46e;
     color-scheme: dark;
   }
 }
@@ -48,6 +69,15 @@
   --accent: #ff6a2b;
   --danger: #ff3b3b;
   --ok: #2bd47d;
+  --s1: #4ea8ff;
+  --s2: #3ddc97;
+  --s3: #b98cff;
+  --s4: #facc15;
+  --s5: #f472b6;
+  --s6: #22d3ee;
+  --s7: #a3e635;
+  --s8: #94a3b8;
+  --s9: #e0a46e;
   color-scheme: dark;
 }
 

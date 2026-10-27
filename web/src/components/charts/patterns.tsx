@@ -1,28 +1,19 @@
 /**
- * Series fills for B/W charts. Series are told apart by texture; only the lead series
- * gets the signal accent (still outlined, so it reads in grayscale too).
- * <PatternDefs/> is rendered once in the root layout (an invisible, zero-size SVG);
- * every chart references the patterns by id. Patterns use currentColor + var(--bg)
- * so they flip with the theme.
+ * Chart series colors: the categorical --s0…--s9 palette from globals.css (lead
+ * series = the signal accent), tuned per theme. Series are always named by the legend
+ * and hover tooltip, so color is never the only cue.
+ *
+ * <PatternDefs/> (rendered once in the root layout) keeps a few textures for
+ * non-series fills (sparkline area, "+ N more" share bar). Patterns use currentColor +
+ * var(--bg) so they flip with the theme.
  */
 
 const BG = { fill: "var(--bg)" } as const;
 
-export const SERIES_FILLS = [
-  "var(--accent)", // solid accent (lead series)
-  "url(#tp-diag)", // diagonal hatch
-  "var(--bg)", // outline only
-  "url(#tp-cross)", // cross hatch
-  "url(#tp-dots)", // dots
-  "url(#tp-horiz)", // horizontal lines
-  "url(#tp-vert)", // vertical lines
-  "url(#tp-rdiag)", // reverse dense diagonal
-  "url(#tp-check)", // checker
-  "url(#tp-grid)", // open grid
-] as const;
+export const SERIES_COUNT = 10;
 
 export function seriesFill(i: number): string {
-  return SERIES_FILLS[i % SERIES_FILLS.length];
+  return `var(--s${((i % SERIES_COUNT) + SERIES_COUNT) % SERIES_COUNT})`;
 }
 
 export function PatternDefs() {
@@ -74,18 +65,12 @@ export function PatternDefs() {
   );
 }
 
-export function Swatch({ index, size = 14 }: { index: number; size?: number }) {
+export function Swatch({ index, size = 12 }: { index: number; size?: number }) {
   return (
-    <svg className="chart inline-block shrink-0" width={size} height={size} aria-hidden="true">
-      <rect
-        x="1"
-        y="1"
-        width={size - 2}
-        height={size - 2}
-        style={{ fill: seriesFill(index) }}
-        stroke="currentColor"
-        strokeWidth="2"
-      />
-    </svg>
+    <span
+      aria-hidden="true"
+      className="inline-block shrink-0"
+      style={{ width: size, height: size, background: seriesFill(index) }}
+    />
   );
 }

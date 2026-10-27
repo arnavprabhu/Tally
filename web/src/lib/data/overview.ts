@@ -8,6 +8,14 @@ import { providerName } from "./format";
 
 export type Metric = "api" | "real" | "tokens";
 
+/** Local day (YYYY-MM-DD) of the user's earliest usage row, or null if none. */
+export async function firstUsageDay(userId: string, tz: string): Promise<string | null> {
+  const rows = await queryRows<{ day: string | null }>(sql`
+    SELECT to_char(min(hour) AT TIME ZONE ${tz}, 'YYYY-MM-DD') AS day
+    FROM usage_hourly WHERE user_id = ${userId}`);
+  return rows[0]?.day ?? null;
+}
+
 export type Totals = {
   apiUsd: number;
   realUsd: number;

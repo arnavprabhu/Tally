@@ -2,10 +2,10 @@ import type { Metadata } from "next";
 import { pageUser } from "@/lib/data/auth";
 import Link from "next/link";
 import { getSettings } from "@/lib/data/common";
-import { getOverview, type Metric } from "@/lib/data/overview";
-import { resolvePeriod } from "@/lib/data/period";
+import { firstUsageDay, getOverview, type Metric } from "@/lib/data/overview";
+import { isAllTime, resolvePeriod } from "@/lib/data/period";
 import { fmtInt, fmtMultiplier, fmtRelative, fmtTokens, fmtUsd } from "@/lib/data/format";
-import { Legend, StackedBars } from "@/components/charts/stacked-bars";
+import { StackedBars } from "@/components/charts/stacked-bars";
 import { BreakdownTable } from "@/components/dashboard/breakdown-table";
 import { LimitGroupCard, groupLimits } from "@/components/dashboard/limit-card";
 import { PeriodPicker } from "@/components/dashboard/period-picker";
@@ -48,7 +48,8 @@ export default async function OverviewPage({ searchParams }: PageProps<"/dashboa
   const [sp, settings] = await Promise.all([searchParams, getSettings(user.id)]);
   const tz = settings.timezone;
   const now = new Date();
-  const period = resolvePeriod(sp, tz, now);
+  const firstDay = isAllTime(sp) ? await firstUsageDay(user.id, tz) : null;
+  const period = resolvePeriod(sp, tz, now, { firstDay });
   const mRaw = Array.isArray(sp.m) ? sp.m[0] : sp.m;
   const metric: Metric = mRaw === "real" || mRaw === "tokens" ? mRaw : "api";
   const ov = await getOverview(user.id, period, tz, metric);
@@ -146,13 +147,11 @@ export default async function OverviewPage({ searchParams }: PageProps<"/dashboa
           values={ov.chart.values}
           format={chartFmt}
           currentBucket={ov.chart.currentBucket}
+          legend
         />
-        <div className="mt-4 pt-4 border-t-2 border-fg flex flex-wrap items-center justify-between gap-4">
-          <Legend series={ov.chart.series} format={chartFmt} />
-          {metric === "real" && period.granularity === "hour" && (
-            <span className="eyebrow">Real spend spread evenly over elapsed hours</span>
-          )}
-        </div>
+        {metric === "real" && period.granularity === "hour" && (
+          <p className="eyebrow mt-3">Real spend spread evenly over elapsed hours</p>
+        )}
       </Panel>
 
       {/* Limits */}

@@ -88,6 +88,9 @@ export default async function Home() {
             "@type": "SoftwareApplication",
             "@id": absUrl("/#app"),
             name: "Tally",
+            alternateName: ["Tally AI usage tracker", "Tally AI cost tracker"],
+            disambiguatingDescription:
+              "AI usage and cost tracker for AI coding tools and APIs. Not Tally Forms (tally.so) and not TallyPrime accounting software.",
             description: SITE.description,
             url: absUrl("/"),
             applicationCategory: "DeveloperApplication",

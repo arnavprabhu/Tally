@@ -44,10 +44,13 @@ export async function buildLlmsTxt(): Promise<string> {
 - Platforms: macOS and Linux (amd64, arm64)
 - Supported tools: ${providers.length}
 - Operator: ${LEGAL.operator} (${LEGAL.email})
+- Not to be confused with Tally Forms (tally.so) or TallyPrime accounting software. This Tally is an AI usage tracker; it is not a proxy, account switcher or finance app.
 
 ## Docs
 
 - [Full documentation as one markdown file](${absUrl("/llms-full.txt")}): everything below, inline
+- [About](${absUrl("/about")}): what Tally is and is not, in plain facts
+- [How it works](${absUrl("/how-it-works")}): what the agent reads, what is uploaded field by field, an example payload
 - [Docs](${absUrl("/docs")}): install, CLI reference, how cost is computed, plan limits, privacy
 - [Supported tools](${absUrl("/providers")}): all ${providers.length} providers with setup steps
 - [Pricing table (JSON)](${absUrl("/api/pricing")}): versioned per-model list prices used for API-equivalent cost

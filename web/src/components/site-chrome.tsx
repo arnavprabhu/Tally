@@ -67,6 +67,12 @@ export function SiteFooter() {
           <Link href="/providers" className="link">
             Providers
           </Link>
+          <Link href="/how-it-works" className="link">
+            How it works
+          </Link>
+          <Link href="/about" className="link">
+            About
+          </Link>
           <Link href="/guides" className="link">
             Guides
           </Link>

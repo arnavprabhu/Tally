@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Space_Grotesk, JetBrains_Mono } from "next/font/google";
+import { Analytics } from "@vercel/analytics/next";
 import { PatternDefs } from "@/components/charts/patterns";
 import { THEME_INIT_SCRIPT } from "@/components/theme";
 import "./globals.css";
@@ -46,6 +47,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         </a>
         <PatternDefs />
         {children}
+        <Analytics />
       </body>
     </html>
   );

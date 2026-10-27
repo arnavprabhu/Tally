@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { maybeUser } from "@/lib/data/auth";
 import { Suspense } from "react";
+import { LEGAL } from "@/lib/legal";
 import { Logo } from "./logo";
 import { ThemeToggle } from "./theme-toggle";
 
@@ -26,7 +27,7 @@ export function SiteHeader() {
           <Link href="/docs" className="label px-2 py-1 hover:bg-fg hover:text-bg hidden sm:inline-block">
             Docs
           </Link>
-          <Link href="/docs#privacy" className="label px-2 py-1 hover:bg-fg hover:text-bg hidden md:inline-block">
+          <Link href="/privacy" className="label px-2 py-1 hover:bg-fg hover:text-bg hidden md:inline-block">
             Privacy
           </Link>
           <ThemeToggle compact />
@@ -51,21 +52,27 @@ export function SiteFooter() {
       <div className="mx-auto max-w-[1240px] px-4 sm:px-6 py-6 flex flex-col sm:flex-row gap-3 sm:items-center justify-between">
         <div className="flex items-center gap-3">
           <span className="label">Tally</span>
-          <span className="eyebrow">Only numbers leave your machine.</span>
+          <span className="eyebrow">Prompts, code and keys never leave your machine.</span>
         </div>
-        <nav className="flex gap-4 label" aria-label="Footer">
+        <nav className="flex flex-wrap gap-x-4 gap-y-2 label" aria-label="Footer">
           <Link href="/docs" className="link">
             Docs
           </Link>
-          <Link href="/docs#privacy" className="link">
+          <Link href="/privacy" className="link">
             Privacy
           </Link>
-          <Link href="/docs#providers" className="link">
-            Providers
+          <Link href="/terms" className="link">
+            Terms
           </Link>
-          <Link href="/login" className="link">
-            Sign in
+          <Link href="/cookies" className="link">
+            Cookies
           </Link>
+          <Link href="/open-source" className="link">
+            Open source
+          </Link>
+          <a href={`mailto:${LEGAL.email}`} className="link">
+            Contact
+          </a>
         </nav>
       </div>
     </footer>

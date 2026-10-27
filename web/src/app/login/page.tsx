@@ -59,11 +59,16 @@ export default function LoginPage({ searchParams }: PageProps<"/login">) {
               </Suspense>
             </div>
           </div>
-          <p className="eyebrow mt-6 text-center">
-            By signing in you agree that Tally stores usage numbers only.{" "}
-            <Link href="/docs#privacy" className="link">
-              Privacy
+          <p className="text-sm mt-6 text-center text-muted">
+            By continuing, you agree to the{" "}
+            <Link href="/terms" className="link">
+              Terms of Service
+            </Link>{" "}
+            and acknowledge the{" "}
+            <Link href="/privacy" className="link">
+              Privacy Policy
             </Link>
+            .
           </p>
         </div>
       </main>

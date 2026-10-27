@@ -1,4 +1,4 @@
-// Transactional email via Resend; logs to console when RESEND_API_KEY is missing. Never throws.
+// Transactional email via Resend. Without RESEND_API_KEY: logs to console in dev, skips in production. Never throws.
 import { Resend } from "resend";
 
 let client: Resend | null | undefined;
@@ -12,6 +12,12 @@ export type EmailMessage = { to: string; subject: string; text: string; html?: s
 export async function sendEmail(msg: EmailMessage): Promise<{ ok: boolean; id?: string; error?: string }> {
   const c = getClient();
   if (!c) {
+    // Never print the body in production: it can contain sign-in and reset links,
+    // and logs are readable by anyone with access to the hosting dashboard.
+    if (process.env.NODE_ENV === "production") {
+      console.error(`[email] not sent (RESEND_API_KEY missing): ${JSON.stringify(msg.subject)}`);
+      return { ok: false, error: "email not configured" };
+    }
     console.log(`[email:console] to=${msg.to} subject=${JSON.stringify(msg.subject)}\n${msg.text}`);
     return { ok: true, id: "console" };
   }

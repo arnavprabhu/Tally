@@ -219,7 +219,7 @@ export default function DocsPage() {
               <div className="bg-bg p-5">
                 <p className="label mb-3">Uploaded</p>
                 <ul className="font-mono text-sm grid gap-1.5">
-                  {["Provider & model name", "Token & request counts", "Cost in USD", "Project folder basename", "Hostname, OS, arch", "Hour bucket timestamps", "Plan-limit % and reset time", "Account label (renamable, hideable)"].map((x) => (
+                  {["Provider & model name", "Token & request counts", "Cost in USD", "Project folder basename", "Hostname, OS, arch", "Hour bucket timestamps", "Plan-limit % and reset time", "Account label, e.g. an email (renamable, hideable)"].map((x) => (
                     <li key={x}>+ {x}</li>
                   ))}
                 </ul>
@@ -236,7 +236,12 @@ export default function DocsPage() {
             <p className="text-[15px]">
               API keys stay in the agent&apos;s local config. Device tokens are stored server-side only as SHA-256 hashes.
               Run <code className="kbd">tally sync --dry-run</code> to see the exact payload. Delete your account any time
-              from Settings — everything is removed immediately.
+              from Settings: everything is removed from the live database immediately (database recovery copies expire
+              within 30 days). Full details in the{" "}
+              <Link href="/privacy" className="link">
+                Privacy Policy
+              </Link>
+              .
             </p>
           </section>
 

@@ -20,7 +20,8 @@ for t in $TARGETS; do
   dir="$WORK/${os}_${arch}"
   mkdir -p "$dir"
   CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath -ldflags "$LDFLAGS" -o "$dir/tally" ./cmd/tally
-  tar -czf "$OUT/tally_${os}_${arch}.tar.gz" -C "$dir" tally
+  cp internal/legal/THIRD_PARTY_NOTICES.txt "$dir/THIRD_PARTY_NOTICES.txt"
+  tar -czf "$OUT/tally_${os}_${arch}.tar.gz" -C "$dir" tally THIRD_PARTY_NOTICES.txt
   printf '  %-14s %s\n' "$os/$arch" "$(du -h "$OUT/tally_${os}_${arch}.tar.gz" | cut -f1)"
 done
 

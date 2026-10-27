@@ -30,6 +30,12 @@ export async function GET(req: Request) {
   };
   await step("expired_device_codes", deleteExpiredDeviceCodes);
   await step("stale_rate_limits", deleteStaleRateLimits);
+  await step("expired_sessions", async () =>
+    (await queryRows(sql`DELETE FROM session WHERE expires_at < now() RETURNING 1 AS x`)).length,
+  );
+  await step("expired_verifications", async () =>
+    (await queryRows(sql`DELETE FROM verification WHERE expires_at < now() RETURNING 1 AS x`)).length,
+  );
   await step("pruned_limit_history", async () =>
     (await queryRows(sql`DELETE FROM limit_history WHERE captured_at < now() - interval '30 days' RETURNING 1 AS x`)).length,
   );

@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { Suspense } from "react";
 import { maybeUser } from "@/lib/data/auth";
 import { Logo } from "@/components/logo";
@@ -39,6 +40,11 @@ export default function DashboardLayout({ children }: LayoutProps<"/dashboard">)
           <div>
             <ThemeToggle compact />
           </div>
+          <nav aria-label="Legal" className="flex flex-wrap gap-x-3 gap-y-1 font-mono text-[11px] uppercase tracking-wider text-muted">
+            <Link href="/privacy" className="link">Privacy</Link>
+            <Link href="/terms" className="link">Terms</Link>
+            <Link href="/cookies" className="link">Cookies</Link>
+          </nav>
         </div>
       </aside>
       <main id="main" className="min-w-0 px-4 sm:px-6 lg:px-8 py-6 lg:py-8">

@@ -152,20 +152,20 @@ export default function Home() {
           <div className="mx-auto max-w-[1240px] px-4 sm:px-6 py-12 sm:py-16 grid lg:grid-cols-[1fr_1.4fr] gap-10">
             <div>
               <p className="font-mono text-xs uppercase tracking-[0.14em] opacity-70 mb-4">Privacy promise</p>
-              <h2 className="h-display text-5xl sm:text-6xl">Numbers out.
+              <h2 className="h-display text-5xl sm:text-6xl">Totals out.
                 <br />
-                Nothing else.
+                Content stays.
               </h2>
               <p className="mt-6 text-lg leading-snug max-w-md">
-                Prompts, code and keys never leave your machine. The agent uploads hourly totals — and you can
-                read every byte with <code className="font-mono border-[1.5px] border-current px-1">tally sync --dry-run</code>.
+                Prompts, code and keys never leave your machine. The agent uploads hourly totals plus a few labels
+                (hostname, project folder name, account label) — and you can read every byte with <code className="font-mono border-[1.5px] border-current px-1">tally sync --dry-run</code>.
               </p>
             </div>
             <div className="grid sm:grid-cols-2 border-2 border-current">
               <div className="p-5 border-b-2 sm:border-b-0 sm:border-r-2 border-current">
                 <p className="font-mono text-xs font-bold uppercase tracking-widest mb-4">↑ Leaves your machine</p>
                 <ul className="font-mono text-sm space-y-2">
-                  {["Token counts", "Request counts", "Cost (USD)", "Model name", "Project folder name", "Hostname", "Hour bucket", "Plan limit %", "Account label"].map((x) => (
+                  {["Token counts", "Request counts", "Cost (USD)", "Model name", "Project folder name", "Hostname", "Hour bucket", "Plan limit %", "Account label (may be an email)"].map((x) => (
                     <li key={x} className="flex gap-2"><span aria-hidden="true">+</span>{x}</li>
                   ))}
                 </ul>
@@ -188,7 +188,7 @@ export default function Home() {
             <h2 className="h-display text-5xl sm:text-7xl">Know your number.</h2>
             <div className="flex flex-wrap gap-3">
               <Link href="/login" className="btn btn-primary !min-h-14 !px-8 !text-sm">
-                Sign in with GitHub or Google →
+                Sign in →
               </Link>
             </div>
           </div>

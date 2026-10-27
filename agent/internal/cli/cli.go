@@ -14,6 +14,7 @@ import (
 
 	"github.com/arnavprabhu/tally/agent/internal/cache"
 	"github.com/arnavprabhu/tally/agent/internal/config"
+	"github.com/arnavprabhu/tally/agent/internal/legal"
 	"github.com/arnavprabhu/tally/agent/internal/runtime"
 	"github.com/arnavprabhu/tally/agent/internal/state"
 )
@@ -49,6 +50,7 @@ usage: tally <command> [flags]
   keys ls                       list configured keys (masked)
   version
   update                        re-run the installer
+  licenses                      third-party software notices
 
 env: TALLY_SERVER, TALLY_TOKEN, TALLY_CONFIG_DIR, TALLY_STATE_DIR, XDG_CONFIG_HOME, XDG_STATE_HOME
 `
@@ -85,6 +87,8 @@ func Main(args []string, b Build) int {
 		err = cmdKeys(b, rest)
 	case "update":
 		err = cmdUpdate(b, rest)
+	case "licenses", "license", "notices":
+		_, err = io.WriteString(stdout, legal.ThirdPartyNotices)
 	default:
 		fmt.Fprintf(stderr, "tally: unknown command %q\n\n%s", cmd, usage)
 		return 2

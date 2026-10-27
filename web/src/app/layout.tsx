@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Space_Grotesk, JetBrains_Mono } from "next/font/google";
-import { Analytics } from "@vercel/analytics/next";
+import { PrivateAnalytics } from "@/components/analytics";
+import { CookieNotice } from "@/components/cookie-notice";
 import { PatternDefs } from "@/components/charts/patterns";
 import { THEME_INIT_SCRIPT } from "@/components/theme";
 import "./globals.css";
@@ -21,7 +22,7 @@ export const metadata: Metadata = {
   metadataBase: new URL(process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000"),
   title: { default: "Tally — every AI token, every dollar", template: "%s — Tally" },
   description:
-    "Tally tracks AI usage, API-equivalent cost, real spend and plan limits across every machine and account. Only numbers leave your machine.",
+    "Tally tracks AI usage, API-equivalent cost, real spend and plan limits across every machine and account. Prompts, code and keys never leave your machine.",
 };
 
 export const viewport: Viewport = {
@@ -47,7 +48,8 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         </a>
         <PatternDefs />
         {children}
-        <Analytics />
+        <CookieNotice />
+        <PrivateAnalytics />
       </body>
     </html>
   );

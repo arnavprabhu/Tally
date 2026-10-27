@@ -121,23 +121,46 @@ func cmdDaemon(b Build, args []string) error {
 		return err
 	}
 	logger := log.New(os.Stderr, "", log.LstdFlags)
-	logger.Printf("tally daemon %s starting (state %s)", b.Version, st.Dir)
 	ctx, cancel := signalContext()
 	defer cancel()
+
+	// One daemon per state dir: a second copy (service + a manual `tally daemon`, or a
+	// cron fallback racing the service) waits instead of exiting, so a service manager
+	// doesn't restart-loop it.
+	dl, err := acquireDaemonLock(ctx, st, logger, *once)
+	if err != nil {
+		if errors.Is(err, context.Canceled) {
+			return nil
+		}
+		return err
+	}
+	defer dl.release()
+	logger.Printf("tally daemon %s starting (state %s, pid %d)", b.Version, st.Dir, os.Getpid())
 
 	fc := cache.Open(cachePath(st), b.Version) // shared across iterations
 	failures := 0
 	serverInterval := 0
+	loggedOutNoted := false
 	for iter := 0; ; iter++ {
 		rotateLog(st.Path("agent.log"))
+		stamp := configStamp() // taken before reading, so edits made mid-sync still wake us
 		cfg, err := loadConfig()
 		wait := time.Duration(config.DefaultSyncInterval) * time.Second
+		if !*once && maybeAutoUpdate(ctx, b, cfg, st, logger) {
+			dl.release()
+			restartSelf(logger) // only returns if exec failed; the service manager restarts us
+			return nil
+		}
 		if err != nil {
 			logger.Printf("config: %v", err)
 		} else if cfg.AuthToken() == "" {
-			logger.Printf("not logged in — run `tally login`; checking again later")
+			if !loggedOutNoted {
+				logger.Printf("not logged in — waiting for `tally login` (picked up automatically)")
+				loggedOutNoted = true
+			}
 			failures = 0
 		} else {
+			loggedOutNoted = false
 			if iter%12 == 0 {
 				if ac := fetchAgentConfig(ctx, b, cfg); ac != nil {
 					serverInterval = ac.SyncIntervalSeconds
@@ -168,11 +191,49 @@ func cmdDaemon(b Build, args []string) error {
 			return nil
 		}
 		wait = jitter(wait)
-		select {
-		case <-ctx.Done():
+		// Sleep, but wake as soon as the config changes (login, logout, re-link after a
+		// rejected token, settings) so a fresh login syncs within seconds.
+		if woke := sleepUntilConfigChange(ctx, stamp, wait); woke {
+			logger.Printf("config changed — syncing now")
+			failures = 0
+		}
+		if ctx.Err() != nil {
 			logger.Printf("stopping")
 			return nil
-		case <-time.After(wait):
+		}
+	}
+}
+
+const configPollEvery = 3 * time.Second
+
+func configStamp() string {
+	fi, err := os.Stat(config.Path())
+	if err != nil {
+		return "missing"
+	}
+	return fmt.Sprintf("%d/%d", fi.ModTime().UnixNano(), fi.Size())
+}
+
+// sleepUntilConfigChange waits d, returning true early (immediately, if it already
+// happened) when the config file differs from the given stamp.
+func sleepUntilConfigChange(ctx context.Context, start string, d time.Duration) bool {
+	if configStamp() != start {
+		return true
+	}
+	deadline := time.NewTimer(d)
+	defer deadline.Stop()
+	tick := time.NewTicker(configPollEvery)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return false
+		case <-deadline.C:
+			return false
+		case <-tick.C:
+			if configStamp() != start {
+				return true
+			}
 		}
 	}
 }

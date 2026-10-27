@@ -28,6 +28,7 @@ type Config struct {
 	Token               string                     `json:"token,omitempty"`
 	UserEmail           string                     `json:"user_email,omitempty"`
 	SyncIntervalSeconds int                        `json:"sync_interval_seconds,omitempty"`
+	AutoUpdate          *bool                      `json:"auto_update,omitempty"` // nil = on
 	Providers           map[string]*ProviderConfig `json:"providers,omitempty"`
 
 	path string
@@ -157,6 +158,16 @@ func (c *Config) AuthToken() string {
 
 // Interval returns the configured sync interval in seconds (0 = not set).
 func (c *Config) Interval() int { return c.SyncIntervalSeconds }
+
+// AutoUpdateEnabled: the daemon updates itself daily unless TALLY_AUTO_UPDATE is
+// 0/false/off/no or the config sets "auto_update": false.
+func (c *Config) AutoUpdateEnabled() bool {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv("TALLY_AUTO_UPDATE"))) {
+	case "0", "false", "off", "no":
+		return false
+	}
+	return c.AutoUpdate == nil || *c.AutoUpdate
+}
 
 // Provider returns (creating) the config block for a provider.
 func (c *Config) Provider(id string) *ProviderConfig {

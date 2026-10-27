@@ -7,7 +7,7 @@ into UTC hours and uploads **numbers only** to the Tally server (see `/SPEC.md`)
 make build            # bin/tally
 make test-core        # runtime, cli, pricing, upload, config, cache, state, service tests
 make pricing          # refresh internal/pricing/pricing.json from LiteLLM (+ web/public/pricing.json)
-make release VERSION=0.1.0 TALLY_DEFAULT_SERVER=https://tally.example.com
+make release TALLY_DEFAULT_SERVER=https://tally.example.com   # version from ./VERSION
                       # → ../web/public/downloads/tally_<os>_<arch>.tar.gz + checksums.txt + version.txt
 ```
 
@@ -19,13 +19,23 @@ tally logout
 tally status
 tally sync [--dry-run] [--provider id[,id]] [--json] [--full] [--verbose]
 tally daemon [--verbose] [--once]
-tally service install|uninstall|status      launchd (macOS) / systemd --user (Linux)
+tally service install|uninstall|status      launchd (macOS) / systemd --user or system (Linux) / @reboot cron fallback
+                                            (the installer runs `service install`; the daemon idles until login)
 tally providers [--detected] [--json]
 tally providers enable|disable <id>
 tally keys set <id>   (stdin or hidden prompt via stty -echo)
 tally keys rm <id> | tally keys ls
-tally version | tally update
+tally version
+tally update [--check] [--force]             also runs daily inside the daemon (TALLY_AUTO_UPDATE=0 to disable)
 ```
+
+## Versioning
+
+`VERSION` holds the agent's semver (`MAJOR.MINOR.PATCH`); releases embed it and publish it as
+`/downloads/version.txt`, which installed agents compare against once a day to update
+themselves. The repo's pre-commit hook (`git config core.hooksPath .githooks`) bumps PATCH
+automatically on any commit that changes shipped agent code; bump MINOR/MAJOR yourself with
+`scripts/bump-version.sh minor|major` for feature or breaking releases.
 
 ## Layout
 

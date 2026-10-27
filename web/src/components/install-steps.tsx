@@ -11,9 +11,8 @@ export function installCommand(): string {
 /** Two-step terminal block: install, then log in. */
 export function InstallSteps({ compact = false }: { compact?: boolean }) {
   const steps = [
-    { n: "01", cmd: installCommand(), note: "Install the agent (macOS · Linux)" },
-    { n: "02", cmd: "tally login", note: "Approve this machine in your browser" },
-    { n: "03", cmd: "tally service install", note: "Run in the background, sync every 5 min" },
+    { n: "01", cmd: installCommand(), note: "Installs the agent + background service (macOS · Linux)" },
+    { n: "02", cmd: "tally login", note: "Approve in your browser — syncing starts within seconds" },
   ];
   const shown = compact ? steps.slice(0, 2) : steps;
   return (

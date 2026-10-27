@@ -1,5 +1,5 @@
 # Tally agent. `make help` for targets.
-VERSION ?= 0.1.0
+VERSION ?= $(shell tr -d ' \n\r' < VERSION 2>/dev/null || echo 0.0.0)
 TALLY_DEFAULT_SERVER ?= https://tally.example.com
 LDFLAGS := -s -w -X main.version=$(VERSION) -X main.defaultServer=$(TALLY_DEFAULT_SERVER)
 CORE_PKGS := ./internal/core/... ./internal/pricing/... ./internal/config/... ./internal/state/... \

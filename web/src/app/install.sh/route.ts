@@ -7,7 +7,11 @@ function script(server: string): string {
   return `#!/bin/sh
 # Tally agent installer — ${server}
 #   curl -fsSL ${server}/install.sh | sh
-# Env overrides: TALLY_SERVER, TALLY_INSTALL_DIR, TALLY_DOWNLOAD_BASE, TALLY_VERSION
+# Installs the binary, then the background service (launchd / systemd / cron), which
+# idles until \`tally login\` and keeps itself updated daily.
+# Env overrides: TALLY_SERVER, TALLY_INSTALL_DIR, TALLY_DOWNLOAD_BASE, TALLY_VERSION,
+#   TALLY_SKIP_SERVICE=1 (binary only), TALLY_AUTO_UPDATE=0 (no daily self-update),
+#   TALLY_QUIET=1, TALLY_ALLOW_ROOT=1
 set -eu
 
 DEFAULT_SERVER='${server}'
@@ -16,7 +20,8 @@ TALLY_SERVER="\${TALLY_SERVER%/}"
 DOWNLOAD_BASE="\${TALLY_DOWNLOAD_BASE:-$TALLY_SERVER/downloads}"
 DOWNLOAD_BASE="\${DOWNLOAD_BASE%/}"
 
-say() { printf '%s\\n' "$*"; }
+say() { [ -n "\${TALLY_QUIET:-}" ] || printf '%s\\n' "$*"; }
+warn() { printf 'tally-install: %s\\n' "$*" >&2; }
 err() { printf 'tally-install: %s\\n' "$*" >&2; exit 1; }
 
 case "$(uname -s)" in
@@ -34,6 +39,17 @@ esac
 # Apple Silicon running a Rosetta shell: prefer the native binary.
 if [ "$os" = darwin ] && [ "$arch" = amd64 ]; then
   if [ "$(sysctl -n sysctl.proc_translated 2>/dev/null || echo 0)" = 1 ]; then arch=arm64; fi
+fi
+
+# tally is a per-user install. \`curl … | sudo sh\` would leave root-owned files in
+# your home and a service registered for root; run as root directly for a root install.
+if [ "$(id -u)" = 0 ] && [ -z "\${TALLY_ALLOW_ROOT:-}" ]; then
+  if [ "$os" = darwin ]; then
+    err "do not run the installer with sudo/as root on macOS — run it as your normal user"
+  fi
+  if [ -n "\${SUDO_USER:-}" ]; then
+    err "do not pipe the installer into sudo — run it as your normal user (or as root directly, e.g. sudo -i, for a root install)"
+  fi
 fi
 
 if [ -n "\${TALLY_INSTALL_DIR:-}" ]; then
@@ -96,8 +112,14 @@ mv -f "$bin" "$dir/tally.new" 2>/dev/null || cp "$bin" "$dir/tally.new" || err "
 mv -f "$dir/tally.new" "$dir/tally"
 if [ "$os" = darwin ]; then xattr -d com.apple.quarantine "$dir/tally" 2>/dev/null || true; fi
 
+"$dir/tally" version >/dev/null 2>&1 || err "the installed binary does not run on this machine ($os/$arch)"
 say ""
-say "Installed: $dir/tally ($("$dir/tally" version 2>/dev/null || echo "\${os}/\${arch}"))"
+say "Installed: $dir/tally ($("$dir/tally" version 2>/dev/null))"
+
+# Called by \`tally update\` / the daemon's self-update: they restart the service themselves.
+if [ -n "\${TALLY_SKIP_SERVICE:-}\${TALLY_NO_SERVICE:-}" ]; then
+  exit 0
+fi
 
 case ":$PATH:" in
   *":$dir:"*) tally_cmd="tally" ;;
@@ -109,11 +131,29 @@ case ":$PATH:" in
     ;;
 esac
 
+# Background service: starts now and at every boot/login, waits until this machine is
+# linked, then syncs every few minutes and updates itself daily. Re-running the
+# installer re-registers it on the new binary.
+service_ok=""
 say ""
-say "Next steps:"
-say "  $tally_cmd login --server $TALLY_SERVER   # link this machine to your Tally account"
-say "  $tally_cmd service install                 # run the background sync daemon"
-say "  $tally_cmd status"
+if [ -n "\${CI:-}" ]; then
+  say "CI detected: skipping the background service (run: $tally_cmd service install)"
+elif "$dir/tally" service install; then
+  service_ok=1
+else
+  warn "could not install the background service; tally is installed — start it later with: $tally_cmd service install"
+fi
+
+say ""
+if "$dir/tally" status 2>/dev/null | grep -q "not logged in"; then
+  say "Next: link this machine to your Tally account"
+  say "  $tally_cmd login$( [ "$TALLY_SERVER" = "$DEFAULT_SERVER" ] || printf ' --server %s' "$TALLY_SERVER")"
+  if [ -n "$service_ok" ]; then
+    say "The background service is already running and starts syncing as soon as you log in."
+  fi
+else
+  say "This machine is already linked. Check it with: $tally_cmd status"
+fi
 `;
 }
 

@@ -1,0 +1,17 @@
+#!/bin/sh
+# Auto-bump the agent's patch version when a commit changes shipped agent code, so
+# every agent release gets a new MAJOR.MINOR.PATCH and installed agents (which update
+# themselves daily by comparing versions) pick it up.
+# Enable once per clone: git config core.hooksPath .githooks
+set -eu
+root=$(git rev-parse --show-toplevel)
+changed=$(git diff --cached --name-only --diff-filter=ACMRD -- agent \
+  | grep -v -e '^agent/VERSION$' -e '^agent/docs/' -e '_test\.go$' -e '\.md$' -e '/testdata/' || true)
+[ -n "$changed" ] || exit 0
+# Respect a version already bumped in this commit (manual minor/major bump).
+if ! git diff --cached --quiet -- agent/VERSION; then
+  exit 0
+fi
+sh "$root/scripts/bump-version.sh" patch >/dev/null
+git add "$root/agent/VERSION"
+echo "pre-commit: agent version -> $(cat "$root/agent/VERSION")"

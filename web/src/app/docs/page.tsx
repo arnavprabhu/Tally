@@ -24,12 +24,18 @@ const COMMANDS: [string, string][] = [
   ["tally status", "Server, device, last sync and detected providers."],
   ["tally sync [--dry-run] [--provider id]", "Collect and upload once. --dry-run prints the exact JSON payload instead."],
   ["tally daemon", "Sync in a loop (default every 300s, jittered, exponential backoff)."],
-  ["tally service install | uninstall | status", "Run the daemon at login via launchd (macOS) or a systemd user unit (Linux)."],
+  [
+    "tally service install | uninstall | status",
+    "The installer sets this up for you. Runs the daemon via launchd (macOS), a systemd unit (Linux) or an @reboot cron entry where systemd is unavailable. It idles until you log in.",
+  ],
   ["tally providers", "List every provider, whether it was detected and enabled."],
   ["tally providers enable | disable <id>", "Turn a provider on or off."],
   ["tally keys set <provider>", "Store an API key locally (prompted, no echo). Keys never leave the machine."],
   ["tally keys ls | rm <provider>", "List (masked) or remove stored keys."],
-  ["tally update", "Re-run the installer to get the latest version."],
+  [
+    "tally update [--check] [--force]",
+    "Install the latest version now. The background service also updates itself once a day (turn off with TALLY_AUTO_UPDATE=0 or \"auto_update\": false in config.json).",
+  ],
   ["tally version", "Print the agent version."],
 ];
 

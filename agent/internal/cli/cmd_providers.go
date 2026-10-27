@@ -356,38 +356,26 @@ func cmdService(b Build, args []string) error {
 	home := homeDir()
 	switch args[0] {
 	case "install":
-		exe, err := os.Executable()
+		spec, err := serviceSpec()
 		if err != nil {
 			return err
 		}
-		if r, err := filepath.EvalSymlinks(exe); err == nil {
-			exe = r
-		}
-		if strings.Contains(exe, "go-build") || strings.HasPrefix(exe, os.TempDir()) {
-			return fmt.Errorf("refusing to install a temporary binary (%s) — install tally first", exe)
+		if strings.Contains(spec.Executable, "go-build") || strings.HasPrefix(spec.Executable, os.TempDir()) {
+			return fmt.Errorf("refusing to install a temporary binary (%s) — install tally first", spec.Executable)
 		}
 		cfg, err := loadConfig()
 		if err != nil {
 			return err
 		}
-		if cfg.AuthToken() == "" {
-			fmt.Fprintln(stdout, "warning: not logged in yet — the daemon will idle until you run `tally login`")
-		}
-		env := map[string]string{}
-		if p := os.Getenv("PATH"); p != "" {
-			env["PATH"] = p
-		}
-		for _, k := range []string{"TALLY_CONFIG_DIR", "TALLY_STATE_DIR", "TALLY_SERVER", "XDG_CONFIG_HOME", "XDG_STATE_HOME"} {
-			if v := os.Getenv(k); v != "" {
-				env[k] = v
-			}
-		}
-		advice, err := service.Install(service.Spec{Executable: exe, StateDir: config.StateDir(), Home: home, Env: env})
+		advice, err := service.Install(spec)
 		if err != nil {
 			return err
 		}
 		for _, a := range advice {
 			fmt.Fprintln(stdout, a)
+		}
+		if cfg.AuthToken() == "" {
+			fmt.Fprintln(stdout, "not linked yet — the service waits and starts syncing within seconds of `tally login`")
 		}
 		var envOnly []string
 		for _, p := range core.All() {
@@ -402,15 +390,18 @@ func cmdService(b Build, args []string) error {
 		}
 		return nil
 	case "uninstall", "remove":
-		if err := service.Uninstall(home); err != nil {
+		if err := service.Uninstall(home, config.StateDir()); err != nil {
 			return err
 		}
 		fmt.Fprintln(stdout, "service removed")
 		return nil
 	case "status":
-		s := service.GetStatus(home)
+		s := service.GetStatus(home, config.StateDir())
 		row("unit", tildify(s.Path))
 		row("installed", yn(s.Installed))
+		if s.Mode != service.ModeNone {
+			row("mode", string(s.Mode))
+		}
 		row("running", yn(s.Running))
 		if s.Detail != "" {
 			row("detail", s.Detail)

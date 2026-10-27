@@ -92,8 +92,8 @@ async function DeviceInner({ searchParams }: { searchParams: PageProps<"/device"
           <strong>{user.email}</strong>. The agent will finish logging in within a few seconds.
         </p>
         <div className="cmd mb-6">
-          <span className="opacity-60">$ </span>tally service install{"\n"}
-          <span className="opacity-60"># run in the background, sync every 5 minutes</span>
+          <span className="opacity-60">$ </span>tally status{"\n"}
+          <span className="opacity-60"># the background service syncs every 5 minutes and updates itself daily</span>
         </div>
         <Link href="/dashboard" className="btn">
           Open dashboard →

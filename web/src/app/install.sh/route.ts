@@ -1,4 +1,8 @@
+import { RELEASE_KEY_RE, RELEASE_PUBLIC_KEYS } from "@/lib/release-keys";
 import { getAppUrl } from "@/lib/server/url";
+
+// Only well-formed base64 keys are ever embedded in the script.
+const KEYS = RELEASE_PUBLIC_KEYS.filter((k) => RELEASE_KEY_RE.test(k));
 
 // GET /install.sh — `curl -fsSL <APP_URL>/install.sh | sh`
 // The serving URL is baked in as the default server; TALLY_SERVER overrides it.
@@ -87,17 +91,21 @@ fetch "$url" "$tmp/$asset" || err "download failed: $url"
 fetch "$sums_url" "$tmp/checksums.txt" || err "could not download checksums: $sums_url"
 
 # Verify the tarball against checksums.txt before extracting anything.
+hash256() {
+  if command -v sha256sum >/dev/null 2>&1; then
+    sha256sum "$1" | awk '{ print $1 }'
+  elif command -v shasum >/dev/null 2>&1; then
+    shasum -a 256 "$1" | awk '{ print $1 }'
+  elif command -v openssl >/dev/null 2>&1; then
+    openssl dgst -sha256 "$1" | awk '{ print $NF }'
+  else
+    err "need sha256sum, shasum or openssl to verify the download"
+  fi
+}
 want="$(awk -v f="$asset" '$2 == f || $2 == "*" f { print $1; exit }' "$tmp/checksums.txt")"
 [ -n "$want" ] || err "no checksum for $asset in $sums_url"
-if command -v sha256sum >/dev/null 2>&1; then
-  got="$(sha256sum "$tmp/$asset" | awk '{ print $1 }')"
-elif command -v shasum >/dev/null 2>&1; then
-  got="$(shasum -a 256 "$tmp/$asset" | awk '{ print $1 }')"
-elif command -v openssl >/dev/null 2>&1; then
-  got="$(openssl dgst -sha256 "$tmp/$asset" | awk '{ print $NF }')"
-else
-  err "need sha256sum, shasum or openssl to verify the download"
-fi
+got="$(hash256 "$tmp/$asset")"
+[ -n "$got" ] || exit 1
 [ "$got" = "$want" ] || err "checksum mismatch for $asset (expected $want, got $got). Not installing."
 say "Verified sha256 $got"
 
@@ -107,11 +115,52 @@ tar -xzf "$tmp/$asset" -C "$tmp/x" tally || err "could not extract the tally bin
 bin="$tmp/x/tally"
 [ -f "$bin" ] && [ ! -L "$bin" ] || err "archive did not contain a tally binary"
 
+# Signed release manifest: the same offline ed25519 key the agent's updater trusts
+# signs release.txt, which lists the sha256 of every platform's binary. The extracted
+# binary must match it. The signature itself is checked when an ed25519-capable
+# OpenSSL (3.x) is available; macOS's bundled LibreSSL is not, so there the binary is
+# still matched against the manifest but the manifest's signature is not checked.
+# (This script comes from the same server, so verify it out of band if that matters
+# to you: the public key is published at ${server}/docs#verify.)
+if [ -z "\${TALLY_VERSION:-}" ] && fetch "$base/release.txt" "$tmp/release.txt" 2>/dev/null &&
+  fetch "$base/release.txt.sig" "$tmp/release.txt.sig" 2>/dev/null; then
+  ossl=""
+  for c in openssl /opt/homebrew/opt/openssl@3/bin/openssl /usr/local/opt/openssl@3/bin/openssl /opt/homebrew/bin/openssl; do
+    if command -v "$c" >/dev/null 2>&1 &&
+      printf '%s\\n' "-----BEGIN PUBLIC KEY-----" "MCowBQYDK2VwAyEA${KEYS[0]}" "-----END PUBLIC KEY-----" |
+      "$c" pkey -pubin -noout >/dev/null 2>&1; then
+      ossl="$c"
+      break
+    fi
+  done
+  if [ -n "$ossl" ]; then
+    "$ossl" base64 -d -A -in "$tmp/release.txt.sig" -out "$tmp/release.sig.bin" 2>/dev/null || err "malformed release.txt.sig"
+    sig_ok=""
+    for k in ${KEYS.join(" ")}; do
+      printf '%s\\n' "-----BEGIN PUBLIC KEY-----" "MCowBQYDK2VwAyEA$k" "-----END PUBLIC KEY-----" > "$tmp/release.pub"
+      if "$ossl" pkeyutl -verify -pubin -inkey "$tmp/release.pub" -rawin -in "$tmp/release.txt" \\
+        -sigfile "$tmp/release.sig.bin" >/dev/null 2>&1; then
+        sig_ok=1
+        break
+      fi
+    done
+    [ -n "$sig_ok" ] || err "release.txt signature is NOT valid for the published release key. Not installing."
+    say "Verified release signature (ed25519)"
+  fi
+  want_bin="$(awk -v p="\${os}_\${arch}" '$1 == "sha256" && $2 == p { print $3; exit }' "$tmp/release.txt")"
+  [ -n "$want_bin" ] || err "release.txt has no entry for \${os}_\${arch}"
+  got_bin="$(hash256 "$bin")"
+  [ -n "$got_bin" ] || exit 1
+  [ "$got_bin" = "$want_bin" ] || err "the binary does not match the signed release manifest (expected $want_bin, got $got_bin). Not installing."
+  say "Binary matches the signed release manifest"
+else
+  say "note: no signed release manifest for this build; verified against checksums.txt only"
+fi
+
 mkdir -p "$dir" || err "cannot create $dir"
 chmod 0755 "$bin"
 mv -f "$bin" "$dir/tally.new" 2>/dev/null || cp "$bin" "$dir/tally.new" || err "cannot write to $dir (set TALLY_INSTALL_DIR)"
 mv -f "$dir/tally.new" "$dir/tally"
-if [ "$os" = darwin ]; then xattr -d com.apple.quarantine "$dir/tally" 2>/dev/null || true; fi
 
 "$dir/tally" version >/dev/null 2>&1 || err "the installed binary does not run on this machine ($os/$arch)"
 say ""

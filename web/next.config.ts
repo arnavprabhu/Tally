@@ -1,9 +1,33 @@
 import type { NextConfig } from "next";
 
-// Sent on every response. frame-ancestors/X-Frame-Options stop the /device
-// approval page (and everything else) from being framed and clickjacked.
+const isDev = process.env.NODE_ENV === "development";
+
+// Content-Security-Policy. frame-ancestors/X-Frame-Options stop the /device approval
+// page (and everything else) from being framed and clickjacked. The fetch directives
+// pin every resource and every connection to this origin, so injected markup can't
+// load third-party script or beacon data out (connect/img/font/frame/worker 'self').
+// script-src still allows inline scripts: Next's per-request nonces need fully dynamic
+// rendering, which the statically prerendered (PPR) pages here can't do. That keeps
+// this a containment layer, not a full XSS defence; output escaping is the defence.
+// No form-action: Chrome applies it to the redirects after an OAuth form post.
+const csp = [
+  "default-src 'self'",
+  `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval' https://va.vercel-scripts.com" : ""}`,
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob:",
+  "font-src 'self'",
+  `connect-src 'self'${isDev ? " ws: https://va.vercel-scripts.com" : ""}`,
+  "worker-src 'self'",
+  "manifest-src 'self'",
+  "frame-src 'none'",
+  "frame-ancestors 'none'",
+  "base-uri 'self'",
+  "object-src 'none'",
+].join("; ");
+
+// Sent on every response.
 const securityHeaders = [
-  { key: "Content-Security-Policy", value: "frame-ancestors 'none'; base-uri 'self'; object-src 'none'" },
+  { key: "Content-Security-Policy", value: csp },
   { key: "X-Frame-Options", value: "DENY" },
   { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
   { key: "X-Content-Type-Options", value: "nosniff" },
@@ -43,6 +67,10 @@ const nextConfig: NextConfig = {
           ]
         : []),
     ];
+  },
+  async redirects() {
+    // /downloads only serves files; send people looking for "the download" to the install docs.
+    return [{ source: "/downloads", destination: "/docs#install", permanent: false }];
   },
   cacheComponents: true,
   partialPrefetching: true,

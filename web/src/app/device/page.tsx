@@ -2,12 +2,15 @@ import type { Metadata } from "next";
 import { NOINDEX } from "@/lib/seo";
 import { pageUser } from "@/lib/data/auth";
 import Link from "next/link";
+import { headers } from "next/headers";
 import { Suspense } from "react";
 import { lookupDeviceCode } from "@/lib/server/device-flow";
 import { SiteHeader } from "@/components/site-chrome";
 import { SubmitButton } from "@/components/submit-button";
 import { Countdown } from "@/components/countdown";
 import { osName } from "@/lib/data/format";
+import { clientIpFromHeaders, formatGeo, requestGeo } from "@/lib/server/http";
+import { rateLimit } from "@/lib/server/rate-limit";
 import { approveAction, denyAction } from "./actions";
 
 export const metadata: Metadata = { title: "Approve machine", ...NOINDEX };
@@ -120,11 +123,22 @@ async function DeviceInner({ searchParams }: { searchParams: PageProps<"/device"
 
   if (!code) return <CodeEntry />;
 
+  // Code lookups reveal a pending machine's details, so they are throttled like approve/deny.
+  const h = await headers();
+  const ip = clientIpFromHeaders(h);
+  const ipLimit = await rateLimit(`device-lookup-ip:${ip}`, 60, 60_000);
+  const userLimit = ipLimit.ok ? await rateLimit(`device-lookup:${user.id}`, 30, 60_000) : ipLimit;
+  if (!ipLimit.ok || !userLimit.ok) return <CodeEntry error="rate_limited" />;
+
   let info = await lookupDeviceCode(code);
   // A code that is no longer pending is only shown to the account that acted on it.
   if (info && info.status !== "pending") info = await lookupDeviceCode(code, { forUserId: user.id });
   if (!info) return <CodeEntry error={err || "not_found"} />;
   const usable = info.status === "pending" && !info.expired;
+  const from = formatGeo(info.requestGeo);
+  const here = requestGeo(h);
+  // Same country is not proof, but a different one is a strong phishing signal.
+  const elsewhere = Boolean(info.requestGeo.country && here.country && info.requestGeo.country !== here.country);
 
   return (
     <Shell title="Approve this machine?" tag="STEP 2/2">
@@ -132,9 +146,10 @@ async function DeviceInner({ searchParams }: { searchParams: PageProps<"/device"
       <p className="font-mono text-4xl sm:text-5xl font-extrabold tracking-[0.18em] mb-6">{info.userCode}</p>
       <dl className="grid grid-cols-[110px_1fr] gap-[2px] bg-fg border-2 border-fg font-mono text-sm mb-6">
         {[
+          ["Requested from", from || "unknown location"],
           ["Hostname", info.hostname || "—"],
           ["System", `${osName(info.os)} · ${info.arch || "—"}`],
-          ["Agent", `${info.clientName || "tally-agent"} ${info.agentVersion}`.trim()],
+          ["Agent", `tally ${info.agentVersion}`.trim()],
           ["Account", user.email],
         ].map(([k, v]) => (
           <div key={k} className="contents">
@@ -148,12 +163,23 @@ async function DeviceInner({ searchParams }: { searchParams: PageProps<"/device"
         </dd>
       </dl>
       {err && <div className="mb-4"><ErrorLine msg={ERRORS[err] ?? err} /></div>}
+      {usable && elsewhere && (
+        <p role="alert" className="border-2 border-fg p-3 mb-5 text-sm flex gap-2 items-start">
+          <span className="inv px-1 font-bold shrink-0 font-mono">WARN</span>
+          <span>
+            This request came from <strong>{from}</strong>, a different country from where you are now
+            {formatGeo(here) ? ` (${formatGeo(here)})` : ""}. If someone sent you this code or link, deny it: approving
+            gives their machine access to your account.
+          </span>
+        </p>
+      )}
       {usable ? (
         <>
           <p className="text-sm mb-5">
             Only approve if you just ran <code className="kbd">tally login</code> yourself and this code matches your
-            terminal. The hostname is reported by the machine and is not verified. An approved machine can upload usage
-            numbers to your account.
+            terminal. Never approve a code someone else sent you. Hostname, system and agent are reported by the machine
+            and are not verified; the location is approximate. An approved machine can upload usage numbers to your
+            account.{process.env.RESEND_API_KEY ? " You'll get an email when it links." : ""}
           </p>
           <div className="grid grid-cols-2 gap-4">
             <form action={denyAction}>

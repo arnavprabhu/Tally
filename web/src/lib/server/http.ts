@@ -1,7 +1,10 @@
 // Small HTTP helpers shared by route handlers.
 
+/** JSON error for API routes. Never cacheable: errors on credential endpoints must not be stored by any cache. */
 export function jsonError(status: number, error: string, extra?: Record<string, unknown>, headers?: HeadersInit) {
-  return Response.json({ error, ...extra }, { status, headers });
+  const h = new Headers(headers);
+  if (!h.has("Cache-Control")) h.set("Cache-Control", "private, no-store");
+  return Response.json({ error, ...extra }, { status, headers: h });
 }
 
 export class BodyError extends Error {
@@ -74,9 +77,44 @@ export function bodyErrorResponse(e: unknown) {
  * pick its own rate-limit key. Re-check this function before changing hosts.
  */
 export function clientIp(req: Request): string {
-  const h = req.headers;
+  return clientIpFromHeaders(req.headers);
+}
+
+/** clientIp for Server Components / actions, which get `headers()` rather than a Request. */
+export function clientIpFromHeaders(h: Headers): string {
   const direct = h.get("x-real-ip") ?? h.get("x-vercel-forwarded-for")?.split(",")[0];
   if (direct?.trim()) return direct.trim();
   const hops = (h.get("x-forwarded-for") ?? "").split(",").map((s) => s.trim()).filter(Boolean);
   return hops[hops.length - 1] ?? "unknown";
+}
+
+export type RequestGeo = { country: string; region: string; city: string };
+
+function geoField(v: string | null, max: number): string {
+  if (!v) return "";
+  let s = v;
+  try {
+    s = decodeURIComponent(v);
+  } catch {
+    /* keep raw */
+  }
+  // Display-only text: drop control characters and cap the length.
+  return s.replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, max);
+}
+
+/**
+ * Approximate location of the client from Vercel's edge geolocation headers
+ * (empty strings when absent, e.g. local dev). Same deployment assumption as clientIp.
+ */
+export function requestGeo(h: Headers): RequestGeo {
+  return {
+    country: geoField(h.get("x-vercel-ip-country"), 8).toUpperCase(),
+    region: geoField(h.get("x-vercel-ip-country-region"), 16),
+    city: geoField(h.get("x-vercel-ip-city"), 64),
+  };
+}
+
+/** "Austin, TX, US" — or "" when unknown. */
+export function formatGeo(g: Partial<RequestGeo>): string {
+  return [g.city, g.region, g.country].filter(Boolean).join(", ");
 }

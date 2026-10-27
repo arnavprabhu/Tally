@@ -7,6 +7,7 @@ import { getProviderDocs } from "@/lib/data/provider-docs";
 import { COMMANDS, COST_FORMULAS, NEVER_UPLOADED, UPLOADED } from "@/lib/content";
 import { JsonLd, breadcrumbs } from "@/components/json-ld";
 import { absUrl, installCommandFor } from "@/lib/seo";
+import { RELEASE_PUBLIC_KEYS } from "@/lib/release-keys";
 
 const TITLE = "Docs: install, CLI, cost & privacy";
 const DESCRIPTION =
@@ -181,6 +182,23 @@ export default function DocsPage() {
                 <code>~/.local/state/tally/</code>. XDG_CONFIG_HOME, XDG_STATE_HOME, TALLY_SERVER and TALLY_TOKEN are
                 respected.
               </p>
+              <div className="panel-flat p-4 grid gap-2" id="verify">
+                <p className="label">Release signing key</p>
+                <p className="text-[14px]">
+                  Every release manifest (<code>/downloads/release.txt</code>, listing each binary&apos;s sha256) is
+                  signed offline with this ed25519 key. The agent&apos;s updater only installs releases it verifies, and
+                  the installer checks the downloaded binary against the manifest. To check a release yourself with
+                  OpenSSL 3:
+                </p>
+                {RELEASE_PUBLIC_KEYS.map((k) => (
+                  <code key={k} className="kbd break-all">{k}</code>
+                ))}
+                <pre className="cmd overflow-x-auto text-[12px]">{`curl -fsSLO ${appUrl()}/downloads/release.txt
+curl -fsSL ${appUrl()}/downloads/release.txt.sig | openssl base64 -d -A > release.sig
+printf '%s\\n' '-----BEGIN PUBLIC KEY-----' 'MCowBQYDK2VwAyEA${RELEASE_PUBLIC_KEYS[0]}' '-----END PUBLIC KEY-----' > tally-release.pem
+openssl pkeyutl -verify -pubin -inkey tally-release.pem -rawin -in release.txt -sigfile release.sig
+shasum -a 256 ~/.local/bin/tally   # compare with your platform's line in release.txt`}</pre>
+              </div>
             </div>
           </section>
 

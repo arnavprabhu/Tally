@@ -2,6 +2,7 @@ import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { nextCookies } from "better-auth/next-js";
 import { magicLink } from "better-auth/plugins";
+import { APIError, createAuthMiddleware } from "better-auth/api";
 import { db, schema } from "@/db";
 import { sendEmail } from "@/lib/server/email";
 import { rateLimit } from "@/lib/server/rate-limit";
@@ -93,7 +94,28 @@ export const auth = betterAuth({
     },
   },
   socialProviders,
+  hooks: {
+    // Per-account password attempts, on top of the per-IP limit: 10 tries per account per
+    // 15 minutes from any number of IPs, so a botnet can't brute-force one account
+    // while a shared NAT/campus IP still gets a workable per-IP allowance (below).
+    before: createAuthMiddleware(async (ctx) => {
+      if (ctx.path !== "/sign-in/email") return;
+      const email = typeof ctx.body?.email === "string" ? ctx.body.email.trim().toLowerCase().slice(0, 320) : "";
+      if (!email) return;
+      const r = await rateLimit(`auth-account:sign-in:${email}`, 10, 15 * 60_000, { failClosed: true });
+      if (!r.ok) {
+        throw new APIError("TOO_MANY_REQUESTS", {
+          message: "Too many sign-in attempts for this account. Try again later, or use a sign-in link.",
+        });
+      }
+    }),
+  },
   rateLimit: {
+    // Better Auth's built-in password rule is 3 per 10 s per IP, which locks out a
+    // whole NAT after a few typos; per-account limits (hooks above) stop brute force.
+    customRules: {
+      "/sign-in/email": { window: 60, max: 15 },
+    },
     // Better Auth's default store is per-instance memory. Paths that send email or
     // check passwords use the shared Postgres counter so the limit holds across
     // serverless instances; everything else stays in memory (no DB write per request).

@@ -2,6 +2,11 @@
 import { sql } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import { queryRows, toDate } from "./db-util";
+import { formatGeo, type RequestGeo } from "./http";
+import { sendEmail } from "./email";
+import { sendPushToUser } from "./push";
+import { getUserSettings } from "./settings";
+import { getAppUrl } from "./url";
 import {
   generateDeviceCode,
   generateDeviceToken,
@@ -26,7 +31,7 @@ export type DeviceStartInput = {
 
 const clip = (s: unknown, n: number) => (typeof s === "string" ? s.trim().slice(0, n) : "");
 
-export async function startDeviceCode(input: DeviceStartInput) {
+export async function startDeviceCode(input: DeviceStartInput, geo: RequestGeo = { country: "", region: "", city: "" }) {
   const deviceCode = generateDeviceCode();
   const clientName = clip(input.client_name, 64) || "tally-agent";
   const hostname = clip(input.hostname, 128);
@@ -36,8 +41,10 @@ export async function startDeviceCode(input: DeviceStartInput) {
   for (let attempt = 0; attempt < 6; attempt++) {
     const userCode = generateUserCode();
     const rows = await queryRows<{ user_code: string }>(sql`
-      INSERT INTO device_codes (device_code, user_code, status, client_name, hostname, os, arch, agent_version, expires_at)
+      INSERT INTO device_codes (device_code, user_code, status, client_name, hostname, os, arch, agent_version,
+                                request_country, request_region, request_city, expires_at)
       VALUES (${deviceCode}, ${userCode}, 'pending', ${clientName}, ${hostname}, ${os}, ${arch}, ${agentVersion},
+              ${geo.country}, ${geo.region}, ${geo.city},
               now() + make_interval(secs => ${DEVICE_CODE_TTL_SECONDS}))
       ON CONFLICT (user_code) DO NOTHING
       RETURNING user_code`);
@@ -96,6 +103,8 @@ export type DeviceCodeInfo = {
   os: string;
   arch: string;
   agentVersion: string;
+  /** Where the `tally login` request came from (edge geolocation, approximate). */
+  requestGeo: RequestGeo;
   expiresAt: Date;
   createdAt: Date;
 };
@@ -113,7 +122,8 @@ export async function lookupDeviceCode(
   if (!userCode) return null;
   const owner = opts.forUserId ? sql` AND user_id = ${opts.forUserId}` : sql``;
   const rows = await queryRows<Record<string, unknown>>(sql`
-    SELECT user_code, status, (expires_at <= now()) AS expired, client_name, hostname, os, arch, agent_version, expires_at, created_at
+    SELECT user_code, status, (expires_at <= now()) AS expired, client_name, hostname, os, arch, agent_version,
+           request_country, request_region, request_city, expires_at, created_at
     FROM device_codes WHERE user_code = ${userCode}${owner}`);
   const r = rows[0];
   if (!r) return null;
@@ -126,6 +136,11 @@ export async function lookupDeviceCode(
     os: String(r.os ?? ""),
     arch: String(r.arch ?? ""),
     agentVersion: String(r.agent_version ?? ""),
+    requestGeo: {
+      country: String(r.request_country ?? ""),
+      region: String(r.request_region ?? ""),
+      city: String(r.request_city ?? ""),
+    },
     expiresAt: toDate(r.expires_at)!,
     createdAt: toDate(r.created_at)!,
   };
@@ -196,4 +211,50 @@ export async function deleteExpiredDeviceCodes(): Promise<number> {
   const rows = await queryRows(sql`
     DELETE FROM device_codes WHERE expires_at < now() - interval '1 hour' RETURNING 1 AS x`);
   return rows.length;
+}
+
+/**
+ * Security notice after a machine finishes linking (its token was just minted).
+ * `linkedFrom` is the location of the agent's own poll request, which is where the
+ * new token actually went, so a phished approval shows up as "linked from <elsewhere>".
+ * Sent by email always, and by web push when the user has push enabled. Never throws.
+ */
+export async function notifyDeviceLinked(deviceId: string, linkedFrom: RequestGeo): Promise<void> {
+  try {
+    const rows = await queryRows<{ user_id: string; email: string; hostname: string; os: string; arch: string }>(sql`
+      SELECT d.user_id, u.email, d.hostname, d.os, d.arch
+      FROM devices d JOIN "user" u ON u.id = d.user_id
+      WHERE d.id = ${deviceId}::uuid`);
+    const r = rows[0];
+    if (!r) return;
+    const where = formatGeo(linkedFrom) || "an unknown location";
+    const machine = `${r.hostname || "A machine"}${r.os ? ` (${r.os}${r.arch ? `/${r.arch}` : ""})` : ""}`;
+    const when = new Date().toISOString().replace("T", " ").slice(0, 16) + " UTC";
+    const manage = `${getAppUrl()}/dashboard/machines`;
+    const tasks: Promise<unknown>[] = [
+      sendEmail({
+        to: r.email,
+        subject: "New machine linked to your Tally account",
+        text:
+          `${machine} was linked to your Tally account (${r.email}) at ${when}, from ${where}.\n\n` +
+          `The name and system are reported by the machine itself; the location is approximate.\n` +
+          `A linked machine can upload usage numbers to your account.\n\n` +
+          `If you didn't just run \`tally login\` and approve it, revoke it now:\n${manage}`,
+      }),
+    ];
+    const settings = await getUserSettings(r.user_id);
+    if (settings.pushAlerts) {
+      tasks.push(
+        sendPushToUser(r.user_id, {
+          title: "New machine linked",
+          body: `${machine} from ${where}. Not you? Revoke it under Machines.`,
+          url: "/dashboard/machines",
+          tag: `device-linked:${deviceId}`,
+        }),
+      );
+    }
+    await Promise.allSettled(tasks);
+  } catch (e) {
+    console.error("[device] link notice failed", e instanceof Error ? e.message : e);
+  }
 }

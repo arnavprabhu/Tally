@@ -15,6 +15,13 @@
       "when": 1793072734076,
       "tag": "0001_faulty_rage",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1793129216740,
+      "tag": "0002_married_thunderbird",
+      "breakpoints": true
     }
   ]
 }

@@ -107,6 +107,6 @@ export async function deleteStaleRateLimits(): Promise<number> {
 export function rateLimitResponse(retryAfter: number) {
   return Response.json(
     { error: "rate_limited" },
-    { status: 429, headers: { "Retry-After": String(retryAfter) } },
+    { status: 429, headers: { "Retry-After": String(retryAfter), "Cache-Control": "private, no-store" } },
   );
 }

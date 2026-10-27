@@ -11,7 +11,7 @@
 set -eu
 root=$(git rev-parse --show-toplevel)
 changed=$(git diff --cached --name-only --diff-filter=ACMRD -- agent \
-  | grep -v -e '^agent/VERSION$' -e '^agent/release/' -e '^agent/docs/' -e '_test\.go$' -e '\.md$' -e '/testdata/' || true)
+  | grep -v -e '^agent/VERSION$' -e '^agent/release/' -e '^agent/scripts/' -e '^agent/docs/' -e '_test\.go$' -e '\.md$' -e '/testdata/' || true)
 [ -n "$changed" ] || exit 0
 # Respect a version already bumped in this commit (manual minor/major bump).
 if git diff --cached --quiet -- agent/VERSION; then

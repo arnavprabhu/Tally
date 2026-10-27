@@ -68,18 +68,17 @@ printf '%s\n' "$VERSION" > version.txt
 rm -f release.txt release.txt.sig
 cd "$AGENT_DIR"
 
+# (No cmp/diff: the Vercel build image doesn't ship them; releasesign compares.)
 if [ -f "$RELEASE_DIR/release.txt" ] && [ -f "$RELEASE_DIR/release.txt.sig" ] &&
-  cmp -s "$RELEASE_DIR/release.txt" "$WORK/manifest/release.txt" &&
-  go run ./scripts/releasesign verify -in "$RELEASE_DIR/release.txt" -sig "$RELEASE_DIR/release.txt.sig"; then
+  go run ./scripts/releasesign verify -in "$RELEASE_DIR/release.txt" -sig "$RELEASE_DIR/release.txt.sig" -match "$WORK/manifest/release.txt"; then
   cp "$RELEASE_DIR/release.txt" "$RELEASE_DIR/release.txt.sig" "$OUT/"
   echo "published signed release manifest for $VERSION (agents will update to it)"
 else
   echo "build-release: WARNING: this build does not match the signed manifest in agent/release/;" >&2
   echo "build-release: release.txt is NOT published, so installed agents will not update to it." >&2
   echo "build-release: (sign agent changes with scripts/sign-release.sh; the pre-commit hook does this)" >&2
-  if [ -f "$RELEASE_DIR/release.txt" ]; then
-    diff "$RELEASE_DIR/release.txt" "$WORK/manifest/release.txt" >&2 || true
-  fi
+  echo "build-release: this build's manifest:" >&2
+  cat "$WORK/manifest/release.txt" >&2
 fi
 
 if [ -d "$AGENT_DIR/../web/public" ]; then

@@ -4,12 +4,13 @@
 //	go run ./scripts/releasesign keygen  -key ~/.config/tally-release/signing.key
 //	go run ./scripts/releasesign manifest -version 1.2.3 -dir WORK -out release.txt
 //	go run ./scripts/releasesign sign    -key KEY -in release.txt -out release.txt.sig
-//	go run ./scripts/releasesign verify  -in release.txt -sig release.txt.sig
+//	go run ./scripts/releasesign verify  -in release.txt -sig release.txt.sig [-match built.txt]
 //
 // manifest expects WORK/<os>_<arch>/tally for every platform.
 package main
 
 import (
+	"bytes"
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/sha256"
@@ -37,6 +38,7 @@ func main() {
 	sig := fs.String("sig", "", "signature file")
 	version := fs.String("version", "", "release version")
 	dir := fs.String("dir", "", "build dir with <os>_<arch>/tally")
+	match := fs.String("match", "", "verify: also require the manifest to equal this file byte for byte")
 	_ = fs.Parse(os.Args[2:])
 
 	var err error
@@ -48,7 +50,7 @@ func main() {
 	case "sign":
 		err = sign(*key, *in, *out)
 	case "verify":
-		err = verify(*in, *sig)
+		err = verify(*in, *sig, *match)
 	default:
 		err = fmt.Errorf("unknown command %q", os.Args[1])
 	}
@@ -154,10 +156,19 @@ func sign(keyPath, in, out string) error {
 	return os.WriteFile(out, []byte(s), 0o644)
 }
 
-func verify(in, sigPath string) error {
+func verify(in, sigPath, match string) error {
 	m, err := os.ReadFile(in)
 	if err != nil {
 		return err
+	}
+	if match != "" {
+		built, err := os.ReadFile(match)
+		if err != nil {
+			return err
+		}
+		if !bytes.Equal(m, built) {
+			return fmt.Errorf("%s does not match the signed %s", match, in)
+		}
 	}
 	s, err := os.ReadFile(sigPath)
 	if err != nil {

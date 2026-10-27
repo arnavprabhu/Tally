@@ -17,6 +17,7 @@ import (
 
 	"github.com/arnavprabhu/tally/agent/internal/core"
 	"github.com/arnavprabhu/tally/agent/internal/providers/apikit"
+	kit "github.com/arnavprabhu/tally/agent/internal/providers/cliagentkit"
 )
 
 const id = "grok"
@@ -32,15 +33,15 @@ const (
 )
 
 func init() {
-	apikit.Register(&apikit.Provider{
+	core.Register(&provider{api: &apikit.Provider{
 		Meta: core.Info{
 			ID:          id,
 			Name:        "Grok (SuperGrok)",
-			Kinds:       []core.Kind{core.KindAPIKey, core.KindLocalAuth},
+			Kinds:       []core.Kind{core.KindAPIKey, core.KindLocalAuth, core.KindLocalLogs},
 			EnvKeys:     []string{"GROK_OAUTH_TOKEN"},
 			DefaultOn:   true,
-			Description: "SuperGrok / Grok Build credits usage window and prepaid balance",
-			Docs:        "uses ~/.grok/auth.json from `grok login`, or tally keys set grok (SuperGrok bearer) / GROK_OAUTH_TOKEN",
+			Description: "SuperGrok / Grok Build credits usage window, prepaid balance and Grok CLI token usage",
+			Docs:        "uses ~/.grok/auth.json from `grok login` (or tally keys set grok / GROK_OAUTH_TOKEN) for credits, and ~/.grok/sessions for per-turn token usage",
 		},
 		DetectFn: func(env *core.Env) bool {
 			if apikit.Key(env) != "" {
@@ -50,7 +51,57 @@ func init() {
 			return err == nil
 		},
 		Fetch: fetch,
-	})
+	}})
+}
+
+// provider adds local Grok CLI session usage (sessions.go) to the credits API data.
+type provider struct{ api *apikit.Provider }
+
+func (p *provider) Info() core.Info { return p.api.Meta }
+
+func (p *provider) Detect(env *core.Env) bool {
+	return p.api.Detect(env) || kit.IsDir(sessionsDir(env))
+}
+
+func (p *provider) Collect(ctx context.Context, env *core.Env) (*core.Result, error) {
+	res, err := p.api.Collect(ctx, env)
+	if res == nil {
+		res = &core.Result{}
+	}
+	evs := sessionEvents(env)
+	if len(evs) == 0 {
+		return res, err
+	}
+	// Book the usage on the same account as the credits; without a working API call,
+	// derive it from the cached login so usage still lands on the right account.
+	var acct core.Account
+	if len(res.Accounts) > 0 {
+		acct = res.Accounts[0]
+	} else if apikit.Key(env) == "" {
+		if cr, e := loadAuthFile(authFile(env)); e == nil && accountRawID(cr) != "" {
+			acct = core.Account{Provider: id, AccountKey: core.AccountKey(accountRawID(cr)), Label: cr.email,
+				PlanName: "SuperGrok", BillingMode: core.BillingSubscription}
+			res.Accounts = append(res.Accounts, acct)
+		}
+	}
+	for i := range evs {
+		evs[i].AccountKey = acct.AccountKey
+	}
+	res.Events = append(res.Events, evs...)
+	// Local turns are increments read from disk, not vendor totals.
+	res.Replace = false
+	return res, err
+}
+
+// accountRawID is the identity SetAccount hashes for a cached login ("" if unknown).
+func accountRawID(cr *creds) string {
+	switch {
+	case cr.email != "":
+		return cr.email
+	case cr.userID != "":
+		return id + ":user:" + cr.userID
+	}
+	return ""
 }
 
 type creds struct {
@@ -146,11 +197,11 @@ func fetch(ctx context.Context, env *core.Env, r *apikit.Result) error {
 	if cr.expiresAt != nil && !r.Now().Before(*cr.expiresAt) {
 		return fmt.Errorf("grok: cached login expired — run `grok login` to refresh it")
 	}
-	switch {
+	switch raw := accountRawID(cr); {
 	case cr.email != "":
-		r.SetAccount(cr.email, cr.email, "SuperGrok", core.BillingSubscription)
-	case cr.userID != "":
-		r.SetAccount(id+":user:"+cr.userID, "", "SuperGrok", core.BillingSubscription)
+		r.SetAccount(raw, cr.email, "SuperGrok", core.BillingSubscription)
+	case raw != "":
+		r.SetAccount(raw, "", "SuperGrok", core.BillingSubscription)
 	default:
 		r.SetKeyAccount(cr.token, "SuperGrok", core.BillingSubscription)
 	}

@@ -59,6 +59,11 @@ export default async function AccountsPage() {
                     <div key={a.id} className={`p-4 ${a.hidden ? "hatch-faint" : ""}`}>
                       <form action={saveAccount} className="grid gap-3 md:grid-cols-[1.4fr_1fr_1fr_0.8fr] xl:grid-cols-[1.6fr_1fr_1fr_0.7fr_auto_auto] items-end">
                         <input type="hidden" name="id" value={a.id} />
+                        {/* Rendered values: the action only saves fields the user changed. */}
+                        <input type="hidden" name="orig_label" value={a.label} />
+                        <input type="hidden" name="orig_plan_name" value={a.planName ?? ""} />
+                        <input type="hidden" name="orig_billing_mode" value={a.billingMode} />
+                        <input type="hidden" name="orig_plan_monthly_usd" value={a.planMonthlyUsd ?? ""} />
                         <label className="grid gap-1 min-w-0">
                           <span className="label text-muted">Label</span>
                           <input name="label" defaultValue={a.label} maxLength={120} className="input input-sm font-bold" placeholder="e.g. work@acme.com" />

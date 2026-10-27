@@ -7,6 +7,10 @@ export const MAX_USAGE_ROWS = 5000;
 export const MAX_LIMIT_ROWS = 500;
 export const MAX_ACCOUNT_ROWS = 500;
 export const MAX_INGEST_BYTES = 4 * 1024 * 1024;
+/** Distinct limit windows (provider, account_key, window) one user may have; new keys beyond it are ignored. */
+export const MAX_LIMIT_WINDOWS_PER_USER = 300;
+/** Minimum age of a window's last limit_history row before a changed value is appended again. */
+export const LIMIT_HISTORY_GAP_MINUTES = 10;
 
 const slug = z
   .string()
@@ -226,11 +230,12 @@ export function buildIngestStatements(userId: string, deviceId: string, d: Parse
   const implicit = implicitAccounts(d);
   const accountWide = d.usage.filter((r) => r.source !== "local_log");
 
-  if (accountWide.length) {
-    // Serialize this user's ingests that replace account-wide rows. Without it, two
-    // machines uploading the same vendor bucket can both run their DELETE before either
-    // INSERT commits, and both copies survive (device_id is part of the key). Taken
-    // first so it always precedes the row locks the upserts below take.
+  if (accountWide.length || d.limits.length) {
+    // Serialize this user's ingests that replace account-wide rows or add limit windows.
+    // Without it, two machines uploading the same vendor bucket can both run their DELETE
+    // before either INSERT commits, and both copies survive (device_id is part of the key);
+    // and two concurrent ingests could each admit new limit windows up to the per-user cap.
+    // Taken first so it always precedes the row locks the upserts below take.
     stmts.push(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`tally:ingest:${userId}`}, 0))`);
   }
 
@@ -291,29 +296,24 @@ export function buildIngestStatements(userId: string, deviceId: string, d: Parse
     const limitsJson = json(d.limits);
     const recordset = sql`jsonb_to_recordset(${limitsJson}) AS r(provider text, account_key text, "window" text, label text,
         used_percent numeric(7,3), used numeric(18,6), "limit" numeric(18,6), unit text, resets_at timestamptz)`;
-    // History first (sees the previous snapshot): append only when something changed.
-    stmts.push(sql`
-      INSERT INTO limit_history (user_id, device_id, provider_account_id, provider, account_key, "window", label,
-        used_percent, used, "limit", unit, resets_at, captured_at)
-      SELECT ${userId}, ${deviceId}::uuid, pa.id, r.provider, r.account_key, r."window", COALESCE(r.label, ''),
-        r.used_percent, r.used, r."limit", COALESCE(r.unit, 'percent'), r.resets_at, now()
-      FROM ${recordset}
-      LEFT JOIN provider_accounts pa ON pa.user_id = ${userId} AND pa.provider = r.provider AND pa.account_key = r.account_key
-      LEFT JOIN limit_snapshots s ON s.user_id = ${userId} AND s.provider = r.provider AND s.account_key = r.account_key
-        AND s."window" = r."window"
-      WHERE s.id IS NULL
-        OR s.used_percent IS DISTINCT FROM r.used_percent
-        OR s.used IS DISTINCT FROM r.used
-        OR s."limit" IS DISTINCT FROM r."limit"
-        OR (s.resets_at IS NULL) <> (r.resets_at IS NULL)
-        OR abs(extract(epoch FROM (s.resets_at - r.resets_at))) > 120`);
+    // Latest values: always updated for windows the user already has. New window keys are
+    // admitted only while the user has fewer than MAX_LIMIT_WINDOWS_PER_USER (ranked within the
+    // batch, so one request can't overshoot; the advisory lock above serializes requests).
     stmts.push(sql`
       INSERT INTO limit_snapshots AS s (user_id, device_id, provider_account_id, provider, account_key, "window", label,
         used_percent, used, "limit", unit, resets_at, captured_at)
       SELECT ${userId}, ${deviceId}::uuid, pa.id, r.provider, r.account_key, r."window", COALESCE(r.label, ''),
         r.used_percent, r.used, r."limit", COALESCE(r.unit, 'percent'), r.resets_at, now()
-      FROM ${recordset}
+      FROM (
+        SELECT r.*, ex.id IS NOT NULL AS known,
+          row_number() OVER (PARTITION BY ex.id IS NULL ORDER BY r.provider, r.account_key, r."window") AS rn
+        FROM ${recordset}
+        LEFT JOIN limit_snapshots ex ON ex.user_id = ${userId} AND ex.provider = r.provider
+          AND ex.account_key = r.account_key AND ex."window" = r."window"
+      ) r
       LEFT JOIN provider_accounts pa ON pa.user_id = ${userId} AND pa.provider = r.provider AND pa.account_key = r.account_key
+      WHERE r.known
+        OR r.rn <= ${MAX_LIMIT_WINDOWS_PER_USER} - (SELECT count(*) FROM limit_snapshots c WHERE c.user_id = ${userId})
       ON CONFLICT (user_id, provider, account_key, "window") DO UPDATE SET
         device_id = excluded.device_id,
         provider_account_id = excluded.provider_account_id,
@@ -324,6 +324,34 @@ export function buildIngestStatements(userId: string, deviceId: string, d: Parse
         unit = excluded.unit,
         resets_at = excluded.resets_at,
         captured_at = now()`);
+    // History (sparklines): compared with the window's last history row, not the snapshot.
+    // Append when the window has no history yet, when values changed and the last row is at
+    // least LIMIT_HISTORY_GAP_MINUTES old, or when resets_at moved (a window reset) and the last
+    // row is at least a minute old. So a window writes at most ~6 rows/h on value jitter and
+    // ~60/h on resets_at jitter, whatever the request rate. Inner join on limit_snapshots (just
+    // upserted) limits history to admitted windows.
+    stmts.push(sql`
+      INSERT INTO limit_history (user_id, device_id, provider_account_id, provider, account_key, "window", label,
+        used_percent, used, "limit", unit, resets_at, captured_at)
+      SELECT ${userId}, ${deviceId}::uuid, pa.id, r.provider, r.account_key, r."window", COALESCE(r.label, ''),
+        r.used_percent, r.used, r."limit", COALESCE(r.unit, 'percent'), r.resets_at, now()
+      FROM ${recordset}
+      JOIN limit_snapshots s ON s.user_id = ${userId} AND s.provider = r.provider AND s.account_key = r.account_key
+        AND s."window" = r."window"
+      LEFT JOIN provider_accounts pa ON pa.user_id = ${userId} AND pa.provider = r.provider AND pa.account_key = r.account_key
+      LEFT JOIN LATERAL (
+        SELECT h.used_percent, h.used, h."limit", h.resets_at, h.captured_at FROM limit_history h
+        WHERE h.user_id = ${userId} AND h.provider = r.provider AND h."window" = r."window"
+          AND h.account_key = r.account_key
+        ORDER BY h.captured_at DESC LIMIT 1
+      ) h ON true
+      WHERE h.captured_at IS NULL
+        OR (h.captured_at <= now() - make_interval(mins => ${LIMIT_HISTORY_GAP_MINUTES})
+          AND (h.used_percent IS DISTINCT FROM r.used_percent OR h.used IS DISTINCT FROM r.used
+            OR h."limit" IS DISTINCT FROM r."limit"))
+        OR (h.captured_at <= now() - interval '1 minute'
+          AND ((h.resets_at IS NULL) <> (r.resets_at IS NULL)
+            OR abs(extract(epoch FROM (h.resets_at - r.resets_at))) > 120))`);
   }
   const host = d.device.hostname?.trim().slice(0, 128);
   const os = d.device.os?.trim().slice(0, 32);

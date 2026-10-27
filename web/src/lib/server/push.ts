@@ -79,7 +79,8 @@ export async function sendPushToUser(userId: string, payload: PushPayload): Prom
     }),
   );
   if (dead.length) {
-    await queryRows(sql`DELETE FROM push_subscriptions WHERE id = ANY(${`{${dead.join(",")}}`}::uuid[])`);
+    await queryRows(sql`
+      DELETE FROM push_subscriptions WHERE user_id = ${userId} AND id = ANY(${`{${dead.join(",")}}`}::uuid[])`);
   }
   return { sent, removed: dead.length };
 }

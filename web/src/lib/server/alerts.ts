@@ -1,7 +1,9 @@
-// Alert evaluation — runs after every ingest for that user (Vercel Hobby has daily crons only).
+// Alert evaluation — runs after ingest for that user, at most once per ALERT_EVAL_INTERVAL_MS
+// (Vercel Hobby has daily crons only).
 import { sql } from "drizzle-orm";
 import { queryRows, num, numOrNull, toDate } from "./db-util";
-import { getSpend, type CostBasis, type SpendScope } from "./metrics";
+import { getSpendByAccount, getSpendTotals, type AccountSpend, type CostBasis, type SpendScope, type SpendTotals } from "./metrics";
+import { rateLimit } from "./rate-limit";
 import { limitUsedPercent } from "@/lib/limit-math";
 import { limitResetKey } from "./alert-keys";
 import { notifyUser, type Notification } from "./notify";
@@ -118,6 +120,25 @@ async function openLimitKeys(ruleIds: string[], now: Date): Promise<Map<string, 
   return out;
 }
 
+/**
+ * Evaluation reads the user's whole current state (not the ingest delta), so skipping a run
+ * loses nothing: the next evaluation sees everything ingested since. One per user per window.
+ */
+export const ALERT_EVAL_INTERVAL_MS = 60_000;
+
+/**
+ * evaluateAlerts at most once per user per ALERT_EVAL_INTERVAL_MS (shared limiter, so
+ * every instance and device counts). Returns null when throttled; the next ingest after
+ * the window re-evaluates with all data, so alerts fire within about one sync interval.
+ */
+export async function evaluateAlertsThrottled(userId: string): Promise<FiredAlert[] | null> {
+  const gate = await rateLimit(`alerts-eval:${userId}`, 1, ALERT_EVAL_INTERVAL_MS);
+  if (!gate.ok) return null;
+  return evaluateAlerts(userId);
+}
+
+const round6 = (n: number) => Math.round(n * 1e6) / 1e6;
+
 export async function evaluateAlerts(userId: string, opts: { now?: Date } = {}): Promise<FiredAlert[]> {
   const now = opts.now ?? new Date();
   const rules = await queryRows<RuleRow>(sql`
@@ -133,7 +154,32 @@ export async function evaluateAlerts(userId: string, opts: { now?: Date } = {}):
   if (!user) return [];
 
   const pending: Pending[] = [];
-  const spendCache = new Map<string, Promise<number>>();
+  // Spend passes shared between rules. A pass (metrics compute) yields both cost bases, and an
+  // account's cells don't depend on other accounts, so every all/provider rule of a period is
+  // answered from one per-account pass; account/device scopes get one pass per
+  // (scope, value, period). Before: one pass per distinct (scope, value, basis, period).
+  const byAccount = new Map<Period, Promise<AccountSpend[]>>();
+  const totals = new Map<string, Promise<SpendTotals>>();
+  const spendFor = async (
+    scope: SpendScope,
+    scopeValue: string | null,
+    period: Period,
+    range: { start: Date; end: Date },
+    basis: CostBasis,
+  ): Promise<number> => {
+    const base = { from: range.start, to: range.end, timezone: settings.timezone, now };
+    const pick = (t: SpendTotals) => (basis === "real" ? t.realUsd : t.apiEquivUsd);
+    if (scope === "all" || (scope === "provider" && scopeValue)) {
+      let p = byAccount.get(period);
+      if (!p) byAccount.set(period, (p = getSpendByAccount(userId, base)));
+      const accounts = (await p).filter((a) => scope === "all" || a.provider === scopeValue);
+      return round6(accounts.reduce((s, a) => s + pick(a), 0));
+    }
+    const k = [scope, scopeValue, period].join("|");
+    let p = totals.get(k);
+    if (!p) totals.set(k, (p = getSpendTotals(userId, { ...base, scope, scopeValue })));
+    return pick(await p);
+  };
   const limitRuleIds = rules.filter((r) => r.kind === "limit").map((r) => String(r.id));
   // Both only needed for limit rules; fetched once, in parallel. A failure skips limit rules only.
   const [snapshots, openKeys] = limitRuleIds.length
@@ -164,21 +210,7 @@ export async function evaluateAlerts(userId: string, opts: { now?: Date } = {}):
         const range = periodRange(period, now, settings.timezone);
         const scope = (["all", "provider", "account", "device"].includes(rule.scope) ? rule.scope : "all") as SpendScope;
         const basis: CostBasis = rule.cost_basis === "real" ? "real" : "api_equiv";
-        const ck = [scope, rule.scope_value, basis, period].join("|");
-        let p = spendCache.get(ck);
-        if (!p) {
-          p = getSpend(userId, {
-            from: range.start,
-            to: range.end,
-            scope,
-            scopeValue: rule.scope_value,
-            basis,
-            timezone: settings.timezone,
-            now,
-          });
-          spendCache.set(ck, p);
-        }
-        const value = await p;
+        const value = await spendFor(scope, rule.scope_value, period, range, basis);
         const pct = (value / amount) * 100;
         const crossed = ths.filter((t) => pct >= t);
         if (!crossed.length) continue;

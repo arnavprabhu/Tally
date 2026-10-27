@@ -10,16 +10,21 @@ import { queryRows } from "@/lib/server/db-util";
 import { clientIp, jsonError } from "@/lib/server/http";
 import { rateLimit, rateLimitResponse } from "@/lib/server/rate-limit";
 
+function noStore(res: Response): Response {
+  res.headers.set("Cache-Control", "private, no-store");
+  return res;
+}
+
 export async function POST(req: Request) {
   const rl = await rateLimit(`device-revoke-ip:${clientIp(req)}`, 30, 60_000);
-  if (!rl.ok) return rateLimitResponse(rl.retryAfter);
+  if (!rl.ok) return noStore(rateLimitResponse(rl.retryAfter));
   const a = await authenticateDevice(req);
-  if (!a.ok) return a.response;
+  if (!a.ok) return noStore(a.response);
   const rows = await queryRows(sql`
     UPDATE devices SET revoked_at = now()
     WHERE id = ${a.device.id}::uuid AND user_id = ${a.device.userId} AND revoked_at IS NULL
     RETURNING 1 AS x`);
   // Lost a race with another revoke: the token is no longer valid either way.
-  if (!rows.length) return jsonError(401, "invalid or revoked device token");
-  return Response.json({ ok: true }, { headers: { "Cache-Control": "no-store" } });
+  if (!rows.length) return noStore(jsonError(401, "invalid or revoked device token"));
+  return Response.json({ ok: true }, { headers: { "Cache-Control": "private, no-store" } });
 }

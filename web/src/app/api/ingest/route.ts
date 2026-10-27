@@ -1,5 +1,5 @@
 import { authenticateDevice } from "@/lib/server/agent-auth";
-import { evaluateAlerts } from "@/lib/server/alerts";
+import { evaluateAlertsThrottled } from "@/lib/server/alerts";
 import { bodyErrorResponse, jsonError, readJsonBody } from "@/lib/server/http";
 import { applyIngest, MAX_INGEST_BYTES, parseIngest } from "@/lib/server/ingest";
 import { rateLimit, rateLimitResponse } from "@/lib/server/rate-limit";
@@ -33,8 +33,10 @@ export async function POST(req: Request) {
   }
 
   if (d.usage.length || d.limits.length) {
+    // At most one evaluation per user per minute (shared across instances and devices);
+    // throttled requests skip silently and the next evaluation covers their data.
     try {
-      await evaluateAlerts(device.userId);
+      await evaluateAlertsThrottled(device.userId);
     } catch (e) {
       console.error("[ingest] alert evaluation failed", e instanceof Error ? e.message : e);
     }

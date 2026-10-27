@@ -1,4 +1,4 @@
-import { and, asc, eq, gte } from "drizzle-orm";
+import { and, desc, eq, gte } from "drizzle-orm";
 import { db } from "@/db";
 import { limitHistory, limitSnapshots, providerAccounts } from "@/db/schema";
 import { limitUsedPercent } from "@/lib/limit-math";
@@ -96,7 +96,10 @@ export async function getLimits(userId: string): Promise<LimitItem[]> {
 
 export type HistoryPoint = { t: number; v: number };
 
-/** limit_history points per provider|accountKey|window for the last `days` days. */
+/** Row cap for one history read (newest rows win; ingest appends at most ~6 rows/h per window). */
+const HISTORY_ROW_CAP = 20_000;
+
+/** limit_history points per provider|accountKey|window for the last `days` days, oldest first. */
 export async function getLimitHistory(userId: string, days = 7): Promise<Map<string, HistoryPoint[]>> {
   const since = new Date(Date.now() - days * 86_400_000);
   const rows = await db
@@ -112,10 +115,11 @@ export async function getLimitHistory(userId: string, days = 7): Promise<Map<str
     })
     .from(limitHistory)
     .where(and(eq(limitHistory.userId, userId), gte(limitHistory.capturedAt, since)))
-    .orderBy(asc(limitHistory.capturedAt))
-    .limit(20000);
+    // Newest first so the cap drops the oldest points, not the latest ones; reversed below.
+    .orderBy(desc(limitHistory.capturedAt))
+    .limit(HISTORY_ROW_CAP);
   const out = new Map<string, HistoryPoint[]>();
-  for (const r of rows) {
+  for (const r of rows.reverse()) {
     // Percent windows → %, balances (used=null, limit=remaining) → remaining, credits → used.
     const v =
       pct(r.usedPercent, r.used, r.limit) ??

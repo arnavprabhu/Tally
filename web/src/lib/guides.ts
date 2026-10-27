@@ -561,6 +561,377 @@ export const GUIDES: Guide[] = [
     ],
     related: ["claude", "codex", "cursor", "gemini", "copilot", "openrouter"],
   },
+
+  /* ───────────────────────── 7. Plan limit alerts ───────────────────────── */
+  {
+    slug: "ai-usage-limit-alerts",
+    title: "Get Alerts Before You Hit Cursor, Codex or Claude Limits",
+    description:
+      "Get an email or web push alert at 50%, 80% or any threshold of your Cursor, Codex or Claude plan limit, once per reset, before you run out mid-session.",
+    keywords: [
+      "AI usage limit alert",
+      "Cursor limit alert",
+      "Codex limit alert",
+      "Claude limit alert",
+      "Claude weekly limit notification",
+      "AI plan limit notification",
+      "AI spend budget alert",
+    ],
+    updated: UPDATED,
+    summary:
+      "To get alerts before you hit a Cursor, Codex or Claude plan limit, install Tally on the machine where you use those tools, run tally login, and create a Plan limit rule on the Alerts page. The agent reports every limit window's percent used every five minutes, and Tally sends an email, a web push or both the first time a window crosses each threshold you set, such as 50%, 80% and 100%, once per reset.",
+    sections: [
+      {
+        id: "windows",
+        heading: "Which limits you can be alerted on",
+        paragraphs: [
+          "A limit alert watches the same quota windows the dashboard shows, with the percent used and reset time each provider reports for your account. Any window that has a percent, or a used amount and a limit, can trigger an alert.",
+        ],
+        bullets: [
+          "Claude: the 5-hour session, the weekly window and model-scoped weekly windows such as Opus, when your plan has them.",
+          "Codex: the primary and secondary windows, usually a 5-hour session and a weekly window, plus per-model windows.",
+          "Cursor: the monthly included usage, with the cycle reset.",
+          "GitHub Copilot premium and chat requests, and Gemini CLI daily quotas per model family.",
+          "API key spend caps and credits with a known total, such as OpenRouter.",
+        ],
+      },
+      {
+        id: "setup",
+        heading: "Set up a limit alert",
+        paragraphs: [
+          "Install the agent and link the machine. Codex and Cursor limits work with no setup when the tool is signed in. For Claude on macOS, the login token lives in the Keychain, so opt in once with tally providers set claude keychain=1; on Linux it is read automatically. Details are in [check Claude Code usage limits](/guides/claude-code-usage-limits), [track Codex usage and limits](/guides/track-codex-usage-limits) and [track Cursor usage](/guides/track-cursor-usage).",
+          "Then open the Alerts page in the dashboard and create a rule with the type Plan limit. Choose what it applies to: everything, one provider, one account or one machine. Pick a window, for example Weekly or 5-hour session, or leave it on Any window to watch them all. Enter the thresholds as a comma list; the default is 50, 80, 100. Tick email, push or both, and save.",
+        ],
+        code: `${INSTALL}\ntally providers set claude keychain=1   # macOS only, for Claude limits\ntally sync                              # first sync now; then every 5 minutes`,
+      },
+      {
+        id: "firing",
+        heading: "When an alert fires",
+        paragraphs: [
+          "Alerts are evaluated on the server every time one of your machines syncs, so they arrive within minutes of a window crossing a threshold. Each threshold fires once per reset of that window. If a sync crosses several thresholds at once, you get a single notification for the highest one.",
+          "Every fired alert is also listed on the Alerts page with the time, rule, threshold and message. Hidden accounts are skipped. To protect you from a misbehaving machine, delivery is capped at 20 notifications per hour; events past the cap are still recorded on the page.",
+        ],
+      },
+      {
+        id: "channels",
+        heading: "Email and web push",
+        paragraphs: [
+          "Email alerts go to the address on your Tally account and link back to the Limits page. Web push works per browser: click the push button on the Alerts page in each browser or on each phone where you want notifications. You can turn email alerts or push alerts off for every rule at once in Settings, and pause or delete any single rule from the Alerts page.",
+        ],
+      },
+      {
+        id: "spend",
+        heading: "Add a spend budget too",
+        paragraphs: [
+          "Limits cover subscription quotas. For money, create a rule with the type Spend budget: a dollar amount per day, week or month, measured as real spend or as API-equivalent value, for everything or one provider, account or machine. It uses the same thresholds and channels. Days, weeks and months follow the time zone you set in Settings. This is useful for Cursor usage-based spend and pay-per-token API keys; see [track API costs across OpenAI, Anthropic and OpenRouter](/guides/track-api-costs-openai-anthropic-openrouter) and [how cost is computed](/docs#cost).",
+        ],
+      },
+      privacySection(
+        "For limits, only the window name, label, percent or amount used, the limit and the reset time are uploaded. The logins used to read them stay on the machine.",
+      ),
+    ],
+    faq: [
+      [
+        "Can Tally alert me before I hit my Cursor monthly limit?",
+        "Yes. Create a Plan limit rule for the Cursor provider or account and the Monthly window. You get an email or web push the first time usage crosses each threshold you set, such as 50%, 80% and 100%.",
+      ],
+      [
+        "Will I get the same alert over and over?",
+        "No. Each threshold fires once per reset of the window it watches. After the window resets, the same threshold can fire again in the new period.",
+      ],
+      [
+        "Can I choose my own thresholds?",
+        "Yes. Enter any comma-separated list of whole percentages, up to ten per rule. The default is 50, 80 and 100.",
+      ],
+      [
+        "How quickly do limit alerts arrive?",
+        "Alerts are checked every time a machine syncs, and the agent syncs every five minutes, so an alert usually arrives within minutes of a window crossing a threshold.",
+      ],
+      [
+        "Can I get alerts on spend as well as limits?",
+        "Yes. A Spend budget rule watches real spend or API-equivalent value per day, week or month, for everything or for one provider, account or machine.",
+      ],
+    ],
+    related: ["cursor", "codex", "claude", "copilot", "openrouter"],
+  },
+
+  /* ───────────────────────── 8. Several machines ───────────────────────── */
+  {
+    slug: "track-ai-usage-across-machines",
+    title: "Combine AI Coding Usage From Every Machine",
+    description:
+      "Merge Claude Code, Codex, Cursor and other AI usage from your laptop, work machine and servers into one dashboard, split by machine, without double counting.",
+    keywords: [
+      "AI usage across machines",
+      "combine Claude Code usage multiple computers",
+      "Codex usage multiple machines",
+      "AI coding usage dashboard",
+      "track AI usage on servers",
+      "multi-machine AI cost tracking",
+    ],
+    updated: UPDATED,
+    summary:
+      "To combine AI coding usage from your laptop, work machine and servers into one view, install the Tally agent on each machine and run tally login with the same Tally account. Every machine uploads hourly totals tagged with its own machine id, so the dashboard adds them up without double counting and can split tokens, cost and limits by machine, provider, account, model and project.",
+    sections: [
+      {
+        id: "setup",
+        heading: "Install the agent on every machine",
+        paragraphs: [
+          "Run the same two commands on each laptop, desktop, server or VM. The installer puts a single static binary in ~/.local/bin without root and sets up a background service: a launchd LaunchAgent on macOS, a systemd user unit on Linux with lingering turned on when allowed so it runs at boot, a system unit for root, or an @reboot cron entry where systemd is not available.",
+          "tally login uses a device code. On a headless server, run it over SSH and open the printed link on any device where you are signed in to Tally, then approve the code. Each approved machine appears on the Machines page and starts syncing every five minutes.",
+        ],
+        code: `${INSTALL}\ntally status       # account, service, last sync, detected providers\ntally providers    # what this machine can collect`,
+      },
+      {
+        id: "merge",
+        heading: "How usage merges without double counting",
+        paragraphs: [
+          "The agent never sends increments. For every bucket of machine, provider, account, model, project and hour, it uploads the absolute total, and the server overwrites the previous value for that bucket. Retries cannot inflate the numbers, and two machines can never collide, because the machine is part of every key.",
+          "Some data describes a whole account rather than one machine, such as OpenRouter activity, OpenAI and Anthropic billing, or Cursor usage events. When several machines report the same account-wide bucket, the server keeps one copy, so that data is counted once no matter where it was collected.",
+        ],
+      },
+      {
+        id: "accounts",
+        heading: "One account, many machines",
+        paragraphs: [
+          "Accounts are identified by a hash of the provider's account id, so the same Claude, ChatGPT or Cursor account seen from two machines merges into one account. Plan limits are stored once per account and window, latest report wins, so you see one 5-hour and one weekly meter per Claude account however many machines use it.",
+          "Personal and work accounts stay separate. Rename or hide any account label, and set each account's billing mode and plan price on the Accounts page. When you look at a single machine, a subscription's cost is attributed to it by that machine's share of the account's API-equivalent value in the period.",
+        ],
+      },
+      {
+        id: "dashboard",
+        heading: "See the combined view",
+        paragraphs: [
+          "The dashboard totals real spend, API-equivalent value, tokens and requests across every machine for today, 7 days, 30 days, this month, all time or a custom range, with breakdown tables by provider, account, model, project and machine.",
+          "The Machines page lists each machine with its status (online, or idle after three hours without a sync), last seen time, system, agent version, and 30-day value and tokens. You can rename a machine, revoke it so its token stops working while its history is kept, and then delete it with all of its usage rows. A CSV export from Settings includes the machine label on every hourly row.",
+        ],
+        bullets: [
+          "Find the server running long agent sessions with the per-machine breakdown.",
+          "Scope a spend or limit alert to one machine; see [plan limit alerts](/guides/ai-usage-limit-alerts).",
+        ],
+      },
+      {
+        id: "tools",
+        heading: "Works for every tool on every machine",
+        paragraphs: [
+          "Each machine detects its own tools, so a laptop might report [Claude Code](/providers/claude), [Codex](/providers/codex) and [Cursor](/providers/cursor) while a server reports only Claude Code and [Gemini CLI](/providers/gemini). If you would rather fetch Cursor's account-wide events from one machine only, run tally providers set cursor events=off on the others; limits still sync. For tool-by-tool notes, see [track AI spend across all your tools](/guides/track-ai-spend-across-tools) and [track Claude Code usage](/guides/track-claude-code-usage).",
+        ],
+      },
+      privacySection(
+        "Hostnames often contain a person's name. You can rename any machine on the Machines page; the project is always uploaded as the folder name only.",
+      ),
+    ],
+    faq: [
+      [
+        "Will usage from my laptop and my server be counted twice?",
+        "No. Each machine uploads absolute hourly totals keyed by machine, provider, account, model, project and hour, and account-wide vendor data is kept once per account even when several machines report it.",
+      ],
+      [
+        "How do I link a headless Linux server?",
+        "Run the installer and tally login over SSH, then open the printed link on any device where you are signed in to Tally and approve the code. The background service starts syncing within seconds.",
+      ],
+      [
+        "Does the same Claude account on two machines show up as two accounts?",
+        "No. Accounts are matched by a hash of the provider's account id, so the same account from any number of machines merges into one, with one set of limit windows.",
+      ],
+      [
+        "What happens to usage history when I remove a machine?",
+        "Revoking a machine stops its token immediately and keeps its history. Deleting a revoked machine also removes all of its usage rows.",
+      ],
+    ],
+    related: ["claude", "codex", "cursor", "gemini", "copilot"],
+  },
+
+  /* ───────────────────────── 9. Privacy ───────────────────────── */
+  {
+    slug: "private-ai-usage-tracking",
+    title: "Private AI Usage Tracking: No Prompts or Code Uploaded",
+    description:
+      "Track AI usage without uploading prompts or source code. See exactly which fields Tally syncs, what never leaves your machine and how to check the payload.",
+    keywords: [
+      "private AI usage tracker",
+      "AI usage tracker privacy",
+      "track AI usage without uploading prompts",
+      "Claude Code usage tracker privacy",
+      "AI cost tracker local",
+      "tally sync dry-run",
+    ],
+    updated: UPDATED,
+    summary:
+      "Tally tracks AI usage without uploading your prompts or source code. Its agent reads your tools' usage logs on your own machine and uploads only hourly numbers plus a few labels; prompts, completions, code, diffs, full file paths, API keys, OAuth tokens and cookies never leave the machine. You can print the exact payload with tally sync --dry-run before anything is sent.",
+    sections: [
+      {
+        id: "syncs",
+        heading: "Exactly what is uploaded",
+        paragraphs: [
+          "The agent sends one JSON payload per sync with four kinds of data. This is the complete list of fields.",
+        ],
+        bullets: [
+          "Machine: hostname, operating system, CPU architecture and agent version.",
+          "Hourly usage: provider, model name, project folder name (the last part of the path only, such as my-app), the hour, input, output, cache read, cache write and reasoning tokens, request count, cost in US dollars and the type of source.",
+          "Plan limits: window name and label, percent or amount used, the limit, the unit and the reset time.",
+          "Accounts: a one-way hash of the provider's account id, an account label such as an email or organization name, plan name, billing mode and monthly plan price. You can rename or hide the label.",
+        ],
+      },
+      {
+        id: "never",
+        heading: "What never leaves your machine",
+        paragraphs: [
+          "Prompts, AI responses, source code, diffs, full file paths, API keys, provider passwords, OAuth tokens, session cookies and anything else in your logs are never uploaded. The agent reads token counts out of the logs and drops the rest. As a second line of defence, the server also cuts any project value down to its last path segment before storing it.",
+        ],
+      },
+      {
+        id: "read-only",
+        heading: "Read-only access to your tools",
+        paragraphs: [
+          "The agent only reads what your AI tools already store. Logins it uses for limits, such as Claude Code's or Codex's token, are read and never refreshed or written, and the Cursor database is opened read-only. On macOS the background service never triggers a Keychain prompt unless you opt in for a provider. Tally never reads browser cookies; where a provider only offers a cookie session, you paste the value yourself.",
+          "Requests for usage and limits go directly from your computer to the provider. They do not pass through Tally. Only the resulting numbers are uploaded.",
+        ],
+      },
+      {
+        id: "keys",
+        heading: "Keys stay local, device tokens are hashed",
+        paragraphs: [
+          "Keys you add with tally keys set are typed at a hidden prompt and stored in ~/.config/tally/config.json with mode 0600, readable only by your user account. tally keys ls shows them masked, and tally keys rm deletes one. They are used only for requests from your machine to that provider and are never sent to Tally.",
+          "Each machine authenticates to Tally with its own device token, minted when you approve tally login. The server stores only a SHA-256 hash of it. tally logout revokes the token on the server, and you can revoke any machine from the Machines page. Agent updates are only installed when signed with the maintainer's offline release key, and no downloaded script is ever run.",
+        ],
+        code: "tally keys set openrouter   # hidden prompt; saved to ~/.config/tally/config.json (0600)\ntally keys ls               # masked\ntally keys rm openrouter",
+      },
+      {
+        id: "verify",
+        heading: "Check the payload yourself",
+        paragraphs: [
+          "Run a dry run to print the exact JSON the agent would upload, without sending it. Add --provider to look at one tool at a time. What you see there is everything Tally receives from that machine.",
+        ],
+        code: "tally sync --dry-run\ntally sync --provider claude --dry-run",
+      },
+      {
+        id: "delete",
+        heading: "Export or delete everything",
+        paragraphs: [
+          "Export a CSV of your hourly usage from Settings at any time. Deleting your account from Settings removes the account, every machine token, all usage history, limits, alert rules and push subscriptions from the live database immediately, and agents stop syncing at once; database recovery copies expire within 30 days. Your data is not sold, not used for advertising and not used to train AI models.",
+          "To remove the agent from a machine, run tally logout and tally service uninstall, then delete the tally binary and the ~/.config/tally and ~/.local/state/tally folders. The full policy is on the [privacy page](/privacy), and the uploaded and never-uploaded lists are also in the [docs](/docs).",
+        ],
+      },
+      {
+        id: "next",
+        heading: "What you get from those numbers",
+        paragraphs: [
+          "Hourly totals are enough for tokens per model, project and machine, [cost](/docs#cost), live [plan limits](/docs#limits) and alerts. See [track Claude Code usage](/guides/track-claude-code-usage) and [combine usage from every machine](/guides/track-ai-usage-across-machines).",
+        ],
+      },
+    ],
+    faq: [
+      [
+        "Does Tally upload my prompts or source code?",
+        "No. Only hourly token and request counts, cost, model, project folder name, hostname, plan-limit percentages and account labels are uploaded. Prompts, responses, code, diffs and full file paths stay on your machine.",
+      ],
+      [
+        "Where are my API keys stored?",
+        "In ~/.config/tally/config.json on your machine, with mode 0600. Keys are used only for requests from your machine to the provider and are never sent to Tally.",
+      ],
+      [
+        "How can I see exactly what Tally sends?",
+        "Run tally sync --dry-run. It prints the full JSON payload the agent would upload, without sending anything.",
+      ],
+      [
+        "Does Tally store my account emails?",
+        "Account ids are hashed before upload. The account label, often an email or organization name, is uploaded so you can tell accounts apart, and you can rename or hide it.",
+      ],
+      [
+        "Can I delete all my data?",
+        "Yes. Deleting your account in Settings removes it and all usage history, limits, alert rules and machine tokens from the live database immediately. Recovery copies expire within 30 days.",
+      ],
+    ],
+    related: ["claude", "codex", "cursor", "openai", "openrouter"],
+  },
+
+  /* ───────────────────────── 10. API costs ───────────────────────── */
+  {
+    slug: "track-api-costs-openai-anthropic-openrouter",
+    title: "Track API Costs Across OpenAI, Anthropic and OpenRouter",
+    description:
+      "Track billed spend and per-model token usage from the OpenAI, Anthropic and OpenRouter APIs in one dashboard, using admin or management keys kept locally.",
+    keywords: [
+      "track OpenAI API costs",
+      "Anthropic API cost tracking",
+      "OpenRouter usage tracking",
+      "LLM API cost dashboard",
+      "OpenAI admin key usage",
+      "Anthropic admin API cost report",
+      "token cost tracking",
+    ],
+    updated: UPDATED,
+    summary:
+      "The simplest way to track token costs across the OpenAI, Anthropic and OpenRouter APIs is to let one agent read each vendor's own usage and billing data. With Tally, add an OpenAI Admin key (sk-admin-…), an Anthropic Admin key (sk-ant-admin…) and an OpenRouter API or management key with tally keys set. The agent pulls billed spend and per-model tokens into one dashboard, and the keys never leave your machine.",
+    sections: [
+      {
+        id: "openai",
+        heading: "OpenAI API: Admin key",
+        paragraphs: [
+          "The openai provider needs an OpenAI Admin key, the kind that starts with sk-admin-. It reads your organization's daily costs by line item, which become billed spend, and daily completions usage by model, which becomes tokens priced at API-equivalent value. Because billing data settles late, every sync re-reads the last few days (3 by default) and replaces them.",
+          "Optional settings let you limit it to one project (project_id), set the account label (org_name) or change how often it polls (every 15 minutes by default). You can also provide the key as OPENAI_ADMIN_KEY. Details on the [OpenAI API provider page](/providers/openai).",
+        ],
+      },
+      {
+        id: "anthropic",
+        heading: "Anthropic API: Admin key",
+        paragraphs: [
+          "Anthropic API usage is the claudeplatform provider, separate from Claude Code. It needs an organization Admin key that starts with sk-ant-admin, set with tally keys set claudeplatform or ANTHROPIC_ADMIN_KEY. It reads the Admin API's messages usage report and cost report, plus the organization name for the label, at daily granularity. The first sync goes back up to 90 days. Details on the [Claude Platform provider page](/providers/claudeplatform).",
+        ],
+      },
+      {
+        id: "openrouter",
+        heading: "OpenRouter: API or management key",
+        paragraphs: [
+          "OpenRouter works with a regular API key or a management key, set with tally keys set openrouter or OPENROUTER_API_KEY. It reports credits used against credits purchased, and the key's spend cap with its reset as a limit window. With a management key (also accepted as OPENROUTER_MANAGEMENT_API_KEY) it adds per-model daily tokens, requests and spend for the last 30 completed UTC days. With only a regular key, today's key spend is reported as one total. Details on the [OpenRouter provider page](/providers/openrouter).",
+        ],
+        code: "tally keys set openai           # sk-admin-… Admin key\ntally keys set claudeplatform   # sk-ant-admin… Admin key\ntally keys set openrouter       # API key or management key\ntally sync --dry-run            # check what will be uploaded",
+      },
+      {
+        id: "two-numbers",
+        heading: "Billed spend vs API-equivalent value",
+        paragraphs: [
+          "Tally keeps two dollar figures. Billed spend is what the vendor reports it charged you. API-equivalent value is tokens times the public list price for each model, from Tally's versioned pricing table. They will not always match, because a bill can include line items that are not token charges.",
+          "For an account in api billing mode, real spend uses the billed dollars for each day where the vendor reports them, and falls back to the API-equivalent estimate otherwise. API-equivalent value prefers token rows for a day and uses billed rows only when a day has no token data, never both, so nothing is counted twice. Formulas are under [how cost is computed](/docs#cost).",
+        ],
+      },
+      {
+        id: "dashboard",
+        heading: "One dashboard for all three",
+        paragraphs: [
+          "OpenAI, Anthropic and OpenRouter land in the same views as your coding tools: totals for today, 7 days, 30 days, this month, all time or a custom range, with breakdowns by provider, account and model. These are daily figures, so they show up per day rather than per hour. A CSV export covers everything uploaded.",
+          "Set a Spend budget alert per provider or account, for example a monthly real-spend budget for OpenRouter, and a limit alert on the OpenRouter key cap or credits; see [plan limit alerts](/guides/ai-usage-limit-alerts). Usage from coding agents such as [Claude Code](/providers/claude) and [Codex](/providers/codex) comes from their local logs instead; see [track AI spend across all your tools](/guides/track-ai-spend-across-tools). Other billing APIs, including [AWS Bedrock](/providers/bedrock), Azure OpenAI and Vertex AI, are listed in the [docs](/docs).",
+        ],
+      },
+      privacySection(
+        "Admin and management keys are used only for requests that go directly from your machine to OpenAI, Anthropic or OpenRouter. Read more in [private AI usage tracking](/guides/private-ai-usage-tracking).",
+      ),
+    ],
+    faq: [
+      [
+        "Which OpenAI key does Tally need to track API costs?",
+        "An OpenAI Admin key, which starts with sk-admin-. Tally reads your organization's costs and usage, which needs an Admin key. Set it with tally keys set openai or the OPENAI_ADMIN_KEY environment variable.",
+      ],
+      [
+        "Which Anthropic key does Tally need?",
+        "An Anthropic organization Admin key, which starts with sk-ant-admin. Set it with tally keys set claudeplatform or ANTHROPIC_ADMIN_KEY. Claude Code usage does not need it.",
+      ],
+      [
+        "Do I need an OpenRouter management key?",
+        "No, a regular API key reports credits, the key spend cap and today's spend. A management key adds per-model daily tokens, requests and spend for the last 30 completed days.",
+      ],
+      [
+        "Why is billed spend different from API-equivalent value?",
+        "Billed spend is what the vendor charged, including any line items that are not tokens. API-equivalent value prices only the tokens at public list prices. Real spend for API accounts uses the billed number when it is available.",
+      ],
+      [
+        "Are my admin keys uploaded?",
+        "No. Keys are stored in ~/.config/tally/config.json with mode 0600 and used only for requests from your machine to the vendor. Only the resulting totals are uploaded.",
+      ],
+    ],
+    related: ["openai", "claudeplatform", "openrouter", "claude", "codex"],
+  },
 ];
 
 const BY_SLUG = new Map(GUIDES.map((g) => [g.slug, g]));

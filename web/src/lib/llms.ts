@@ -4,6 +4,7 @@
 import { getProviderDocs, type ProviderDoc } from "@/lib/data/provider-docs";
 import { COMMANDS, COST_FORMULAS, FEATURED_PROVIDERS, NEVER_UPLOADED, TRACKS, UPLOADED, homeFaq } from "@/lib/content";
 import { GUIDES } from "@/lib/guides";
+import { COMPARISONS, HUB } from "@/lib/compare";
 import { providerDescription, providerFaq, providerIntro, providerTitle, trackedThings } from "@/lib/provider-copy";
 import { plainText } from "@/components/rich-text";
 import { SITE, absUrl, installCommandFor } from "@/lib/seo";
@@ -62,6 +63,11 @@ ${featured.map((p) => `- [${providerTitle(p)}](${absUrl(`/providers/${p.id}`)}):
 ## Guides
 
 ${GUIDES.map((g) => `- [${g.title}](${absUrl(`/guides/${g.slug}`)}): ${g.description}`).join("\n")}
+
+## Comparisons
+
+- [${HUB.title}](${absUrl("/compare")}): ${HUB.description}
+${COMPARISONS.map((c) => `- [${c.title}](${absUrl(`/compare/${c.slug}`)}): ${c.description}`).join("\n")}
 
 ${agentInstructions(install)}
 
@@ -155,6 +161,28 @@ ${faq.map(([q, a]) => `### ${q}\n\n${a}`).join("\n\n")}
 ${[...groups.entries()]
   .map(([group, list]) => `## ${group} (${list.length})\n\n${list.map((p) => providerSection(p, install)).join("\n")}`)
   .join("\n")}
+
+## Comparisons
+
+${absLinks(HUB.intro)}
+
+${COMPARISONS.map(
+  (c) => `### ${c.title}
+
+URL: ${absUrl(`/compare/${c.slug}`)} · ${c.name}: ${c.url} · Last checked ${c.checked}
+
+${absLinks(c.summary)}
+
+| | Tally | ${c.name} |
+|---|---|---|
+${c.facts.map((f) => `| ${f.label} | ${(f.tally || "—").replace(/\|/g, "\\|")} | ${(f.them || "—").replace(/\|/g, "\\|")} |`).join("\n")}
+
+Choose ${c.name} if: ${c.chooseThemIf.map(absLinks).join(" ")}
+Choose Tally if: ${c.chooseTallyIf.map(absLinks).join(" ")}
+
+Sources: ${c.sources.join(", ")}
+`,
+).join("\n")}
 
 ## Guides
 

@@ -96,7 +96,7 @@ export default async function AboutPage() {
                   .filter(([, v]) => v)
                   .map(([k, v]) => (
                     <tr key={k}>
-                      <th scope="row" className="!text-fg whitespace-nowrap align-top w-[180px]">{k}</th>
+                      <td className="label whitespace-nowrap align-top w-[180px]">{k}</td>
                       <td className="font-sans text-[15px]">{v}</td>
                     </tr>
                   ))}

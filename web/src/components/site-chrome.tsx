@@ -70,6 +70,9 @@ export function SiteFooter() {
           <Link href="/how-it-works" className="link">
             How it works
           </Link>
+          <Link href="/compare" className="link">
+            Compare
+          </Link>
           <Link href="/about" className="link">
             About
           </Link>

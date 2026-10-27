@@ -2,6 +2,7 @@ import type { MetadataRoute } from "next";
 import { getProviderDocs } from "@/lib/data/provider-docs";
 import { GUIDES } from "@/lib/guides";
 import { FEATURED_PROVIDERS } from "@/lib/content";
+import { COMPARISONS } from "@/lib/compare";
 import { CONTENT_UPDATED, absUrl } from "@/lib/seo";
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
@@ -14,6 +15,13 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     { url: absUrl("/providers"), lastModified, changeFrequency: "weekly", priority: 0.9 },
     { url: absUrl("/guides"), lastModified, changeFrequency: "weekly", priority: 0.8 },
     { url: absUrl("/how-it-works"), lastModified, changeFrequency: "monthly", priority: 0.8 },
+    { url: absUrl("/compare"), lastModified, changeFrequency: "monthly", priority: 0.8 },
+    ...COMPARISONS.map((c) => ({
+      url: absUrl(`/compare/${c.slug}`),
+      lastModified: c.checked,
+      changeFrequency: "monthly" as const,
+      priority: 0.7,
+    })),
     { url: absUrl("/about"), lastModified, changeFrequency: "monthly", priority: 0.7 },
     ...GUIDES.map((g) => ({
       url: absUrl(`/guides/${g.slug}`),

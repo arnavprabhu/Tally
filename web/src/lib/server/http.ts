@@ -32,8 +32,16 @@ export function bodyErrorResponse(e: unknown) {
   throw e;
 }
 
+/**
+ * Client IP for rate limiting. Prefer the headers Vercel's edge sets itself
+ * (x-real-ip / x-vercel-forwarded-for), then the right-most X-Forwarded-For hop
+ * (the one appended by the nearest proxy). Never the left-most hop: a client
+ * can put anything there.
+ */
 export function clientIp(req: Request): string {
-  const xf = req.headers.get("x-forwarded-for");
-  if (xf) return xf.split(",")[0]!.trim();
-  return req.headers.get("x-real-ip") ?? "unknown";
+  const h = req.headers;
+  const direct = h.get("x-real-ip") ?? h.get("x-vercel-forwarded-for")?.split(",")[0];
+  if (direct?.trim()) return direct.trim();
+  const hops = (h.get("x-forwarded-for") ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+  return hops[hops.length - 1] ?? "unknown";
 }

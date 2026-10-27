@@ -44,22 +44,44 @@ fi
 
 asset="tally_\${os}_\${arch}.tar.gz"
 if [ -n "\${TALLY_VERSION:-}" ]; then
-  url="$DOWNLOAD_BASE/$TALLY_VERSION/$asset"
+  base="$DOWNLOAD_BASE/$TALLY_VERSION"
 else
-  url="$DOWNLOAD_BASE/$asset"
+  base="$DOWNLOAD_BASE"
 fi
+url="$base/$asset"
+sums_url="$base/checksums.txt"
 
 tmp="$(mktemp -d 2>/dev/null || mktemp -d -t tally)"
 trap 'rm -rf "$tmp"' EXIT INT TERM
 
+fetch() {
+  if command -v curl >/dev/null 2>&1; then
+    curl -fsSL --retry 2 "$1" -o "$2"
+  elif command -v wget >/dev/null 2>&1; then
+    wget -q "$1" -O "$2"
+  else
+    err "need curl or wget"
+  fi
+}
+
 say "Downloading $url"
-if command -v curl >/dev/null 2>&1; then
-  curl -fsSL --retry 2 "$url" -o "$tmp/$asset" || err "download failed: $url"
-elif command -v wget >/dev/null 2>&1; then
-  wget -q "$url" -O "$tmp/$asset" || err "download failed: $url"
+fetch "$url" "$tmp/$asset" || err "download failed: $url"
+fetch "$sums_url" "$tmp/checksums.txt" || err "could not download checksums: $sums_url"
+
+# Verify the tarball against checksums.txt before extracting anything.
+want="$(awk -v f="$asset" '$2 == f || $2 == "*" f { print $1; exit }' "$tmp/checksums.txt")"
+[ -n "$want" ] || err "no checksum for $asset in $sums_url"
+if command -v sha256sum >/dev/null 2>&1; then
+  got="$(sha256sum "$tmp/$asset" | awk '{ print $1 }')"
+elif command -v shasum >/dev/null 2>&1; then
+  got="$(shasum -a 256 "$tmp/$asset" | awk '{ print $1 }')"
+elif command -v openssl >/dev/null 2>&1; then
+  got="$(openssl dgst -sha256 "$tmp/$asset" | awk '{ print $NF }')"
 else
-  err "need curl or wget"
+  err "need sha256sum, shasum or openssl to verify the download"
 fi
+[ "$got" = "$want" ] || err "checksum mismatch for $asset (expected $want, got $got). Not installing."
+say "Verified sha256 $got"
 
 tar -xzf "$tmp/$asset" -C "$tmp" || err "could not extract $asset"
 bin="$tmp/tally"

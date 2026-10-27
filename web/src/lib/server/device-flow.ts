@@ -7,6 +7,7 @@ import {
   generateDeviceToken,
   generateUserCode,
   normalizeUserCode,
+  randomUrlToken,
   sha256Hex,
 } from "./tokens";
 
@@ -52,21 +53,28 @@ export type PollResult =
 
 export async function pollDeviceCode(deviceCode: string): Promise<PollResult> {
   if (!deviceCode || deviceCode.length > 128) return { status: 400, error: "invalid_device_code" };
-  // Atomically consume an approved, unexpired code (token returned exactly once).
-  const consumed = await queryRows<{ token: string; device_id: string; email: string; name: string }>(sql`
-    WITH old AS (
-      SELECT device_code, token_plain, device_id, user_id FROM device_codes
-      WHERE device_code = ${deviceCode} AND status = 'approved' AND token_plain IS NOT NULL
-        AND expires_at > now()
+  // The device token is minted here, not at approval, so the plaintext never sits in
+  // the database: atomically consume an approved, unexpired code and swap the device's
+  // placeholder hash for the hash of the new token (returned exactly once).
+  const token = generateDeviceToken();
+  const consumed = await queryRows<{ device_id: string; email: string; name: string }>(sql`
+    WITH ok AS (
+      SELECT device_code, device_id, user_id FROM device_codes
+      WHERE device_code = ${deviceCode} AND status = 'approved' AND expires_at > now()
       FOR UPDATE
+    ), c AS (
+      UPDATE device_codes dc SET status = 'consumed', token_plain = NULL
+      FROM ok WHERE dc.device_code = ok.device_code
+      RETURNING ok.device_id, ok.user_id
+    ), d AS (
+      UPDATE devices SET token_hash = ${sha256Hex(token)}
+      FROM c WHERE devices.id = c.device_id AND devices.user_id = c.user_id AND devices.revoked_at IS NULL
+      RETURNING devices.id, devices.user_id
     )
-    UPDATE device_codes dc SET status = 'consumed', token_plain = NULL
-    FROM old JOIN "user" u ON u.id = old.user_id
-    WHERE dc.device_code = old.device_code
-    RETURNING old.token_plain AS token, old.device_id AS device_id, u.email AS email, u.name AS name`);
+    SELECT d.id AS device_id, u.email, u.name FROM d JOIN "user" u ON u.id = d.user_id`);
   if (consumed.length) {
     const c = consumed[0]!;
-    return { status: 200, token: c.token, deviceId: String(c.device_id), user: { email: c.email, name: c.name } };
+    return { status: 200, token, deviceId: String(c.device_id), user: { email: c.email, name: c.name } };
   }
   const rows = await queryRows<{ status: string; expired: boolean }>(sql`
     SELECT status, (expires_at <= now()) AS expired FROM device_codes WHERE device_code = ${deviceCode}`);
@@ -127,20 +135,21 @@ async function whyNot(userCode: string): Promise<ApproveResult> {
 }
 
 /**
- * Approve a pending code for `userId`: creates the devices row (name = hostname),
- * generates the device token (hash stored on the device, plaintext parked on the
- * device_codes row until the agent polls once).
+ * Approve a pending code for `userId`: creates the devices row (name = hostname)
+ * with an unusable placeholder token hash. The real token is minted and its hash
+ * swapped in when the agent polls (pollDeviceCode), so no usable token is ever
+ * stored in plaintext.
  */
 export async function approveDeviceCode(userId: string, userCodeInput: string): Promise<ApproveResult> {
   const userCode = normalizeUserCode(userCodeInput);
   if (!userCode) return { ok: false, error: "invalid_code" };
-  const token = generateDeviceToken();
-  const tokenHash = sha256Hex(token);
+  // Hash of a random value nobody keeps: no token can match it.
+  const tokenHash = sha256Hex(`pending:${randomUrlToken(32)}`);
   const deviceId = randomUUID();
   const rows = await queryRows<{ id: string; hostname: string; name: string }>(sql`
     WITH c AS (
       UPDATE device_codes
-      SET status = 'approved', user_id = ${userId}, token_plain = ${token}, device_id = ${deviceId}::uuid
+      SET status = 'approved', user_id = ${userId}, token_plain = NULL, device_id = ${deviceId}::uuid
       WHERE user_code = ${userCode} AND status = 'pending' AND expires_at > now()
       RETURNING hostname, os, arch, agent_version
     )

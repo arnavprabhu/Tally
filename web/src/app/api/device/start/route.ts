@@ -4,7 +4,7 @@ import { rateLimit, rateLimitResponse } from "@/lib/server/rate-limit";
 import { getAppUrl } from "@/lib/server/url";
 
 export async function POST(req: Request) {
-  const rl = rateLimit(`device-start:${clientIp(req)}`, 20, 60_000);
+  const rl = await rateLimit(`device-start:${clientIp(req)}`, 20, 60_000);
   if (!rl.ok) return rateLimitResponse(rl.retryAfter);
   let body: Record<string, unknown> = {};
   try {

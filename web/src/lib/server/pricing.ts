@@ -2,6 +2,7 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { createHash } from "node:crypto";
+import { getAppUrl } from "./url";
 
 type Loaded = { json: unknown; text: string; version: string };
 let cache: { at: number; value: Loaded | null } | null = null;
@@ -24,11 +25,16 @@ async function loadFromOrigin(origin: string): Promise<string | null> {
   }
 }
 
-/** Returns parsed pricing JSON (or null when absent) + a version string. Cached 1h per instance. */
-export async function getPricing(origin?: string): Promise<Loaded | null> {
-  if (cache && Date.now() - cache.at < 3600_000) return cache.value;
+/**
+ * Returns parsed pricing JSON (or null when absent) + a version string. Cached 1h
+ * per instance (a miss is only cached for a minute). The fallback fetch goes to
+ * the configured app URL, never to a request-supplied Host / X-Forwarded-Host,
+ * so a forged header can't pin a foreign pricing table into the cache.
+ */
+export async function getPricing(): Promise<Loaded | null> {
+  if (cache && Date.now() - cache.at < (cache.value ? 3600_000 : 60_000)) return cache.value;
   let text = await loadFromFs();
-  if (!text && origin) text = await loadFromOrigin(origin);
+  if (!text) text = await loadFromOrigin(getAppUrl());
   let value: Loaded | null = null;
   if (text) {
     try {

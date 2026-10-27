@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import { z } from "zod";
 import { queryRows } from "@/lib/server/db-util";
 import { bodyErrorResponse, jsonError, readJsonBody } from "@/lib/server/http";
+import { isAllowedPushEndpoint } from "@/lib/server/push";
 import { getSessionUser } from "@/lib/server/session";
 
 const subSchema = z.object({
@@ -21,12 +22,19 @@ export async function POST(req: Request) {
   const raw = body as { subscription?: unknown };
   const p = subSchema.safeParse(raw && typeof raw === "object" && "subscription" in raw ? raw.subscription : body);
   if (!p.success) return jsonError(400, "invalid push subscription");
+  if (!isAllowedPushEndpoint(p.data.endpoint)) return jsonError(400, "unsupported push service");
   const ua = (req.headers.get("user-agent") ?? "").slice(0, 300);
-  await queryRows(sql`
+  // Only the owner may refresh an existing endpoint's keys; another account's
+  // row is never reassigned (that would let anyone who learns an endpoint
+  // hijack it and cut off the owner's notifications).
+  const rows = await queryRows(sql`
     INSERT INTO push_subscriptions (user_id, endpoint, p256dh, auth, user_agent)
     VALUES (${user.id}, ${p.data.endpoint}, ${p.data.keys.p256dh}, ${p.data.keys.auth}, ${ua})
-    ON CONFLICT (endpoint) DO UPDATE SET user_id = excluded.user_id, p256dh = excluded.p256dh,
-      auth = excluded.auth, user_agent = excluded.user_agent`);
+    ON CONFLICT (endpoint) DO UPDATE SET p256dh = excluded.p256dh,
+      auth = excluded.auth, user_agent = excluded.user_agent
+    WHERE push_subscriptions.user_id = excluded.user_id
+    RETURNING 1 AS x`);
+  if (!rows.length) return jsonError(409, "endpoint_in_use");
   return Response.json({ ok: true });
 }
 

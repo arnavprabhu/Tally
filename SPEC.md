@@ -45,7 +45,7 @@ Only numbers + labels ever leave a machine: provider, model, project name (basen
 Better Auth tables: `user`, `session`, `account`, `verification` (Better Auth naming; `user.plan` text default 'free').
 App tables:
 - `devices` (id uuid pk, user_id → user.id cascade, name, hostname, os, arch, agent_version, token_hash unique, last_seen_at, created_at, revoked_at)
-- `device_codes` (device_code pk (random 32B base64url), user_code unique (format `ABCD-EFGH`, no ambiguous chars), status 'pending'|'approved'|'denied'|'consumed', user_id null, device_id null, token_plain null (set on approve, nulled on consume), client_name, hostname, os, arch, expires_at (15 min), created_at)
+- `device_codes` (device_code pk (random 32B base64url), user_code unique (format `ABCD-EFGH`, no ambiguous chars), status 'pending'|'approved'|'denied'|'consumed', user_id null, device_id null, token_plain (legacy, always null: the device token is minted at poll time and only its hash is stored), client_name, hostname, os, arch, expires_at (15 min), created_at)
 - `provider_accounts` (id uuid pk, user_id, provider, account_key, label, plan_name, billing_mode 'subscription'|'api'|'free'|'unknown', plan_monthly_usd numeric null, hidden bool, created_at, updated_at; unique(user_id, provider, account_key))
 - `usage_hourly` (user_id, device_id, provider_account_id null, provider, model, project ('' when unknown), hour timestamptz (UTC, truncated), source 'local_log'|'billing_api'|'provider_api', input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, reasoning_tokens (bigint), requests int, cost_usd numeric(14,6), updated_at; PK(device_id, provider, account_key_text, model, project, hour, source)). `account_key_text` duplicated for the PK so NULL-free.
 - `limit_snapshots` (id, user_id, device_id, provider_account_id, provider, account_key, window ('session','weekly','weekly_opus','monthly','daily','credits',…free text), label, used_percent numeric null, used numeric null, limit numeric null, unit text ('percent','usd','requests','tokens','credits'), resets_at timestamptz null, captured_at; unique(user_id, provider, account_key, window) — latest wins; history kept in `limit_history` (same cols, append, pruned to 30 days by daily cron)).
@@ -59,7 +59,7 @@ All agent calls: JSON, `User-Agent: tally-agent/<ver> (<os>/<arch>)`. Authentica
 
 1. `POST /api/device/start` — body `{client_name, hostname, os, arch, agent_version}` → `{device_code, user_code, verification_uri: "<APP_URL>/device", verification_uri_complete: "<APP_URL>/device?code=ABCD-EFGH", expires_in: 900, interval: 3}`
 2. Browser page `GET /device?code=ABCD-EFGH` (login required; redirects to /login?next=…) shows the code + hostname and **Approve / Deny** buttons. Approve creates the `devices` row (name = hostname), generates token, stores hash on device and plaintext on device_codes row.
-3. `POST /api/device/poll` — body `{device_code}` → 428 `{error:"authorization_pending"}` | 403 `{error:"access_denied"}` | 410 `{error:"expired_token"}` | 200 `{token, device_id, user: {email, name}}` (one time; sets status consumed, nulls token_plain).
+3. `POST /api/device/poll` — body `{device_code}` → 428 `{error:"authorization_pending"}` | 403 `{error:"access_denied"}` | 410 `{error:"expired_token"}` | 200 `{token, device_id, user: {email, name}}` (one time; mints the token, stores only its SHA-256 on the device row, sets status consumed).
 4. `POST /api/ingest` (bearer) — body:
 ```json
 {
@@ -74,7 +74,7 @@ All agent calls: JSON, `User-Agent: tally-agent/<ver> (<os>/<arch>)`. Authentica
    `account_key` may be `""` (unknown account → server uses/creates a per-provider "default" account row with label "<Provider> (unknown account)"). Accounts referenced in usage/limits but not listed are auto-created. Server never overwrites a user-edited `label`/`plan_monthly_usd`/`billing_mode` (track `user_edited` bool). Limits: max 5000 usage rows + 500 limits per request (agent chunks). Response `{ok:true, accepted:{usage:n,limits:n}, server_time}`. Side effects: device.last_seen_at/agent_version update, upserts, then evaluate alert rules for this user (await, but errors swallowed+logged).
 5. `GET /api/agent/config` (bearer) → `{sync_interval_seconds: 300, min_agent_version: "0.1.0", pricing_version: "…"}`.
 6. `GET /api/pricing` (public, cached 1h) → the same pricing JSON format the agent embeds (`agent/internal/pricing/pricing.json`), copied to `web/public/pricing.json` at build.
-7. `GET /install.sh` (public) → shell installer: detects OS/arch, downloads `<APP_URL>/downloads/tally_<os>_<arch>.tar.gz`, installs to `~/.local/bin/tally` (or `/usr/local/bin` if writable), prints next steps (`tally login`, `tally service install`).
+7. `GET /install.sh` (public) → shell installer: detects OS/arch, downloads `<APP_URL>/downloads/tally_<os>_<arch>.tar.gz`, verifies it against `<APP_URL>/downloads/checksums.txt` (aborts on mismatch), installs to `~/.local/bin/tally` (or `/usr/local/bin` if writable), prints next steps (`tally login`, `tally service install`).
 8. `GET /api/export.csv?from&to&group=…` (session) → CSV of usage_hourly joined with labels.
 9. `POST /api/push/subscribe`, `DELETE /api/push/subscribe` (session).
 10. `GET /api/cron/daily` (CRON_SECRET).

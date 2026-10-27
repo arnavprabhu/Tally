@@ -1,11 +1,10 @@
 import { authenticateDevice } from "@/lib/server/agent-auth";
 import { getPricing } from "@/lib/server/pricing";
-import { requestOrigin } from "@/lib/server/url";
 
 export async function GET(req: Request) {
   const a = await authenticateDevice(req);
   if (!a.ok) return a.response;
-  const pricing = await getPricing(requestOrigin(req) ?? undefined);
+  const pricing = await getPricing();
   const interval = Number(process.env.TALLY_SYNC_INTERVAL_SECONDS);
   return Response.json(
     {

@@ -11,7 +11,9 @@ export function proxy(request: NextRequest) {
     const url = request.nextUrl.clone();
     url.pathname = "/login";
     url.search = `?next=${encodeURIComponent(next)}`;
-    return NextResponse.redirect(url);
+    const res = NextResponse.redirect(url);
+    res.headers.set("Cache-Control", "private, no-store");
+    return res;
   }
   const headers = new Headers(request.headers);
   headers.set("x-pathname", next);

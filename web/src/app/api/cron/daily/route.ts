@@ -3,6 +3,7 @@ import { timingSafeEqual } from "node:crypto";
 import { queryRows } from "@/lib/server/db-util";
 import { deleteExpiredDeviceCodes } from "@/lib/server/device-flow";
 import { jsonError } from "@/lib/server/http";
+import { deleteStaleRateLimits } from "@/lib/server/rate-limit";
 import { sendWeeklySummaries } from "@/lib/server/summary";
 
 function authorized(req: Request): boolean {
@@ -28,6 +29,7 @@ export async function GET(req: Request) {
     }
   };
   await step("expired_device_codes", deleteExpiredDeviceCodes);
+  await step("stale_rate_limits", deleteStaleRateLimits);
   await step("pruned_limit_history", async () =>
     (await queryRows(sql`DELETE FROM limit_history WHERE captured_at < now() - interval '30 days' RETURNING 1 AS x`)).length,
   );

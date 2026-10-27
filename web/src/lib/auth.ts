@@ -4,6 +4,7 @@ import { nextCookies } from "better-auth/next-js";
 import { magicLink } from "better-auth/plugins";
 import { db, schema } from "@/db";
 import { sendEmail } from "@/lib/server/email";
+import { rateLimit } from "@/lib/server/rate-limit";
 
 const socialProviders: Record<string, { clientId: string; clientSecret: string }> = {};
 if (process.env.GITHUB_CLIENT_ID && process.env.GITHUB_CLIENT_SECRET) {
@@ -59,8 +60,24 @@ export const auth = betterAuth({
     },
   },
   socialProviders,
+  rateLimit: {
+    // Better Auth's default store is per-instance memory. Paths that send email or
+    // check passwords use the shared Postgres counter so the limit holds across
+    // serverless instances; everything else stays in memory (no DB write per request).
+    customStorage: {
+      consume: async (key, rule) => {
+        const path = key.slice(key.lastIndexOf("|") + 1);
+        const shared = /^\/(sign-in|sign-up|forget-password|request-password-reset|reset-password|send-verification-email|magic-link)/.test(path);
+        const r = await rateLimit(`auth:${key}`, rule.max, rule.window * 1000, { shared });
+        return { allowed: r.ok, retryAfter: r.ok ? null : r.retryAfter };
+      },
+    },
+  },
   account: {
     accountLinking: { enabled: true, trustedProviders: ["github", "google"] },
+    // Tally never calls GitHub/Google APIs, but Better Auth still stores the OAuth
+    // tokens; encrypt them with BETTER_AUTH_SECRET so a DB dump alone can't use them.
+    encryptOAuthTokens: true,
   },
   user: {
     additionalFields: {

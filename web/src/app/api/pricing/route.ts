@@ -1,8 +1,7 @@
 import { getPricing } from "@/lib/server/pricing";
-import { requestOrigin } from "@/lib/server/url";
 
-export async function GET(req: Request) {
-  const p = await getPricing(requestOrigin(req) ?? undefined);
+export async function GET() {
+  const p = await getPricing();
   return new Response(p?.text ?? "{}", {
     headers: {
       "Content-Type": "application/json; charset=utf-8",

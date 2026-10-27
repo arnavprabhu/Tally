@@ -44,14 +44,22 @@ export function PushButton({ enabledInSettings }: { enabledInSettings: boolean }
         setMsg("Permission was not granted.");
         return;
       }
-      const sub =
-        (await reg.pushManager.getSubscription()) ??
-        (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToUint8(key) }));
-      const res = await fetch("/api/push/subscribe", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(sub.toJSON()),
-      });
+      const subscribe = () => reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToUint8(key) });
+      const post = (s: PushSubscription) =>
+        fetch("/api/push/subscribe", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(s.toJSON()),
+        });
+      let sub = (await reg.pushManager.getSubscription()) ?? (await subscribe());
+      let res = await post(sub);
+      if (res.status === 409) {
+        // This browser's endpoint is registered to another Tally account
+        // (shared browser). Drop it and get a fresh endpoint for this one.
+        await sub.unsubscribe();
+        sub = await subscribe();
+        res = await post(sub);
+      }
       if (!res.ok) throw new Error((await res.json().catch(() => ({})))?.error ?? `HTTP ${res.status}`);
       setMsg("This browser will receive alerts.");
     } catch (e) {

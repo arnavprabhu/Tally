@@ -22,7 +22,14 @@ self.addEventListener("push", (event) => {
 
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
-  const target = new URL((event.notification.data && event.notification.data.url) || "/dashboard/alerts", self.location.origin).href;
+  // Only ever navigate within this site: an absolute URL in the payload falls back to the alerts page.
+  let target = new URL("/dashboard/alerts", self.location.origin).href;
+  try {
+    const u = new URL((event.notification.data && event.notification.data.url) || "/dashboard/alerts", self.location.origin);
+    if (u.origin === self.location.origin) target = u.href;
+  } catch {
+    /* keep default */
+  }
   event.waitUntil(
     (async () => {
       const all = await self.clients.matchAll({ type: "window", includeUncontrolled: true });

@@ -8,6 +8,13 @@
       "when": 1793031310071,
       "tag": "0000_bouncy_overlord",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1793072734076,
+      "tag": "0001_faulty_rage",
+      "breakpoints": true
     }
   ]
 }

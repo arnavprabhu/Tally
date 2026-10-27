@@ -26,6 +26,29 @@ function configure(): boolean {
 
 export type PushPayload = { title: string; body: string; url?: string; tag?: string };
 
+// Browser push services we will send to. Anything else is refused at subscribe
+// time and skipped at send time, so a subscription can't point the server at
+// an arbitrary host (SSRF with our VAPID signature).
+const PUSH_HOSTS = [
+  /^fcm\.googleapis\.com$/, // Chrome, Edge (Chromium), Opera, Brave, Samsung
+  /^android\.googleapis\.com$/, // legacy GCM endpoints
+  /^updates\.push\.services\.mozilla\.com$/, // Firefox
+  /^([a-z0-9-]+\.)*push\.apple\.com$/, // Safari (web.push.apple.com)
+  /^([a-z0-9-]+\.)*notify\.windows\.com$/, // legacy Edge / WNS
+];
+
+export function isAllowedPushEndpoint(endpoint: string): boolean {
+  let u: URL;
+  try {
+    u = new URL(endpoint);
+  } catch {
+    return false;
+  }
+  if (u.protocol !== "https:" || u.port !== "" || u.username || u.password) return false;
+  const host = u.hostname.toLowerCase();
+  return PUSH_HOSTS.some((re) => re.test(host));
+}
+
 export async function sendPushToUser(userId: string, payload: PushPayload): Promise<{ sent: number; removed: number }> {
   if (!configure()) {
     console.log(`[push:console] user=${userId} ${payload.title}: ${payload.body}`);
@@ -38,6 +61,10 @@ export async function sendPushToUser(userId: string, payload: PushPayload): Prom
   const body = JSON.stringify({ url: "/dashboard/alerts", ...payload });
   await Promise.all(
     subs.map(async (s) => {
+      if (!isAllowedPushEndpoint(s.endpoint)) {
+        dead.push(String(s.id));
+        return;
+      }
       try {
         await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, body, {
           TTL: 24 * 3600,

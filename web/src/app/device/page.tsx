@@ -145,8 +145,9 @@ async function DeviceInner({ searchParams }: { searchParams: PageProps<"/device"
       {usable ? (
         <>
           <p className="text-sm mb-5">
-            Only approve if you just ran <code className="kbd">tally login</code> on this machine. It will be able to upload
-            usage numbers to your account.
+            Only approve if you just ran <code className="kbd">tally login</code> yourself and this code matches your
+            terminal. The hostname is reported by the machine and is not verified. An approved machine can upload usage
+            numbers to your account.
           </p>
           <div className="grid grid-cols-2 gap-4">
             <form action={denyAction}>

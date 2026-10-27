@@ -9,7 +9,7 @@ export async function POST(req: Request) {
   if (!a.ok) return a.response;
   const { device } = a;
 
-  const rl = rateLimit(`ingest:${device.id}`, 120, 60_000);
+  const rl = await rateLimit(`ingest:${device.id}`, 120, 60_000);
   if (!rl.ok) return rateLimitResponse(rl.retryAfter);
 
   let body: unknown;

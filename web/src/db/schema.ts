@@ -265,3 +265,10 @@ export const userSettings = pgTable("user_settings", {
   weeklySummary: boolean("weekly_summary").notNull().default(false),
   currency: text("currency").notNull().default("USD"),
 });
+
+/** Shared fixed-window rate-limit counters (see lib/server/rate-limit.ts). key = sha256 of the logical key. */
+export const rateLimits = pgTable("rate_limits", {
+  key: text("key").primaryKey(),
+  windowStart: timestamp("window_start", { withTimezone: true }).notNull(),
+  count: integer("count").notNull().default(0),
+});

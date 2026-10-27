@@ -55,11 +55,14 @@ func init() { core.Register(&Provider{}) }
 
 // Provider implements core.Provider for AWS Bedrock.
 type Provider struct {
-	mu      sync.Mutex
-	ceAt    time.Time
-	ceEvs   []core.UsageEvent
-	cwAt    time.Time
-	cwEvs   []core.UsageEvent
+	mu    sync.Mutex
+	ceAt  time.Time
+	ceEvs []core.UsageEvent
+	// CloudWatch is cached per region so one region failing keeps that region's last
+	// good series instead of replacing the combined (authoritative) totals with the
+	// other regions' partial view.
+	cwAt    map[string]time.Time
+	cwEvs   map[string][]core.UsageEvent
 	acctKey string
 	account *core.Account
 }
@@ -252,7 +255,8 @@ func (p *Provider) Collect(ctx context.Context, env *core.Env) (*core.Result, er
 			}
 			p.account = &core.Account{Provider: providerID, AccountKey: core.AccountKey("aws:" + acct), Label: label, BillingMode: core.BillingAPI}
 			p.acctKey = c.AccessKeyID
-			p.ceAt, p.cwAt = time.Time{}, time.Time{}
+			p.ceAt, p.ceEvs = time.Time{}, nil
+			p.cwAt, p.cwEvs = nil, nil
 		}
 	}
 	acctKey := ""
@@ -277,26 +281,25 @@ func (p *Provider) Collect(ctx context.Context, env *core.Env) (*core.Result, er
 	}
 	if optBool(env, "cloudwatch", true) {
 		interval := time.Duration(optInt(env, "cw_interval_minutes", 60)) * time.Minute
-		if p.cwAt.IsZero() || now.Sub(p.cwAt) >= interval {
-			start := hourStart(env, now, 48*time.Hour, 14*24*time.Hour)
-			var all []core.UsageEvent
-			var cwErr error
-			for _, region := range regions(env) {
+		if p.cwAt == nil {
+			p.cwAt, p.cwEvs = map[string]time.Time{}, map[string][]core.UsageEvent{}
+		}
+		start := hourStart(env, now, 48*time.Hour, 14*24*time.Hour)
+		var all []core.UsageEvent
+		for _, region := range regions(env) {
+			// A failed region has no timestamp, so it is retried on the next sync.
+			if at := p.cwAt[region]; at.IsZero() || now.Sub(at) >= interval {
 				evs, err := api.cloudWatch(ctx, region, start, now, acctKey)
 				if err != nil {
-					cwErr = err
-					continue
+					errs = append(errs, region+": "+err.Error())
+					delete(p.cwAt, region)
+				} else {
+					p.cwAt[region], p.cwEvs[region] = now, evs
 				}
-				all = append(all, evs...)
 			}
-			if cwErr != nil {
-				errs = append(errs, cwErr.Error())
-			}
-			if cwErr == nil || len(all) > 0 {
-				p.cwAt, p.cwEvs = now, mergeHourModel(all)
-			}
+			all = append(all, p.cwEvs[region]...)
 		}
-		res.Events = append(res.Events, p.cwEvs...)
+		res.Events = append(res.Events, mergeHourModel(all)...)
 	}
 	if len(errs) > 0 {
 		return res, fmt.Errorf("bedrock: %s", strings.Join(errs, "; "))

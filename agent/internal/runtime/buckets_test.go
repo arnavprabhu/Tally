@@ -71,21 +71,21 @@ func TestDedupe(t *testing.T) {
 func TestNormalizeEvent(t *testing.T) {
 	min, max := t0.Add(-24*time.Hour), t0.Add(time.Hour)
 	e := core.UsageEvent{Time: t0, Tokens: core.Tokens{Input: 1_000_000}, Project: "/Users/me/code/Tally"}
-	if !NormalizeEvent(&e, "claude", min, max) {
+	if !NormalizeEvent(&e, "claude", min, max, false) {
 		t.Fatal("dropped")
 	}
 	if e.Provider != "claude" || e.Source != core.SourceLocalLog || e.Model != "unknown" || e.Project != "Tally" {
 		t.Fatalf("defaults: %+v", e)
 	}
 	e2 := core.UsageEvent{Time: t0, Model: "claude-sonnet-4-5", Tokens: core.Tokens{Input: 1_000_000}}
-	NormalizeEvent(&e2, "claude", min, max)
+	NormalizeEvent(&e2, "claude", min, max, false)
 	if e2.CostUSD < 2.99 || e2.CostUSD > 3.01 {
 		t.Fatalf("cost fill: %v", e2.CostUSD)
 	}
 	old := core.UsageEvent{Time: min.Add(-time.Second), Tokens: core.Tokens{Input: 1}}
 	future := core.UsageEvent{Time: max.Add(time.Second), Tokens: core.Tokens{Input: 1}}
 	empty := core.UsageEvent{Time: t0}
-	if NormalizeEvent(&old, "x", min, max) || NormalizeEvent(&future, "x", min, max) || NormalizeEvent(&empty, "x", min, max) {
+	if NormalizeEvent(&old, "x", min, max, false) || NormalizeEvent(&future, "x", min, max, false) || NormalizeEvent(&empty, "x", min, max, false) {
 		t.Fatal("should drop old/future/empty events")
 	}
 }
@@ -155,5 +155,55 @@ func TestMergeAccountsAndLimits(t *testing.T) {
 	})
 	if len(lims) != 2 || *lims[0].UsedPercent != 2 {
 		t.Fatalf("limits %+v", lims)
+	}
+}
+
+// A vendor correction to $0 (refund, re-rated usage) must reach the ledger and the
+// server; before, all-zero events were dropped and the old $10 stayed forever.
+func TestAuthoritativeZeroCorrection(t *testing.T) {
+	min, max := t0.Add(-24*time.Hour), t0.Add(time.Hour)
+	bill := func(cost float64) core.UsageEvent {
+		return core.UsageEvent{Provider: "deepseek", AccountKey: "a", Model: "deepseek-chat", Time: t0,
+			Source: core.SourceBillingAPI, CostUSD: cost}
+	}
+	ledger := &state.Buckets{Items: map[string]*state.BucketRecord{}}
+	first := []core.UsageEvent{bill(10)}
+	if !NormalizeEvent(&first[0], "deepseek", min, max, true) {
+		t.Fatal("dropped $10 event")
+	}
+	Merge(ledger, Bucketize(first), true)
+	rows, keys := Pending(ledger, nil)
+	if len(rows) != 1 || rows[0].CostUSD != 10 {
+		t.Fatalf("first rows %+v", rows)
+	}
+	for _, k := range keys {
+		ledger.Items[k].UploadedHash = ledger.Items[k].Hash
+	}
+
+	zero := bill(0)
+	if !NormalizeEvent(&zero, "deepseek", min, max, true) {
+		t.Fatal("authoritative zero correction dropped")
+	}
+	if n := Merge(ledger, Bucketize([]core.UsageEvent{zero}), true); n != 1 {
+		t.Fatalf("correction changed=%d", n)
+	}
+	rows, _ = Pending(ledger, nil)
+	if len(rows) != 1 || rows[0].CostUSD != 0 {
+		t.Fatalf("correction not pending: %+v", rows)
+	}
+
+	// A zero bucket we never reported creates nothing.
+	other := bill(0)
+	other.Model = "deepseek-reasoner"
+	NormalizeEvent(&other, "deepseek", min, max, true)
+	Merge(ledger, Bucketize([]core.UsageEvent{other}), true)
+	if len(ledger.Items) != 1 {
+		t.Fatalf("zero bucket created a ledger row: %d items", len(ledger.Items))
+	}
+	// Incremental (non-authoritative) and local-log zeros are still dropped.
+	inc := bill(0)
+	local := core.UsageEvent{Time: t0, Source: core.SourceLocalLog}
+	if NormalizeEvent(&inc, "deepseek", min, max, false) || NormalizeEvent(&local, "x", min, max, true) {
+		t.Fatal("non-authoritative zero kept")
 	}
 }

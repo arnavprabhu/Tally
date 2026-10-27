@@ -46,7 +46,11 @@ func ParseBucketKey(s string) (BucketKey, bool) {
 }
 
 // NormalizeEvent fills defaults; returns false if the event should be dropped.
-func NormalizeEvent(e *core.UsageEvent, providerID string, minTime, maxTime time.Time) bool {
+//
+// authoritative is true when the event comes from a Result with Replace set: its
+// billing/provider-API buckets are absolute totals, so an all-zero bucket is a real
+// correction (e.g. a refund taking a $10 hour to $0) and must survive to Merge.
+func NormalizeEvent(e *core.UsageEvent, providerID string, minTime, maxTime time.Time, authoritative bool) bool {
 	if e.Provider == "" {
 		e.Provider = providerID
 	}
@@ -62,12 +66,18 @@ func NormalizeEvent(e *core.UsageEvent, providerID string, minTime, maxTime time
 	}
 	e.Project = core.ProjectName(e.Project) // defensive: basename only, never a path
 	if e.Tokens.Total() == 0 && e.Requests == 0 && e.CostUSD == 0 {
-		return false
+		return authoritative && IsVendorSource(e.Source)
 	}
 	if e.CostUSD == 0 && e.Source != core.SourceBillingAPI && e.Tokens.Total() > 0 {
 		e.CostUSD = pricing.Cost(e.Provider, e.Model, e.Tokens)
 	}
 	return true
+}
+
+// IsVendorSource reports whether a source describes vendor-reported (account-wide)
+// totals rather than locally logged calls.
+func IsVendorSource(s string) bool {
+	return s == core.SourceBillingAPI || s == core.SourceProviderAPI
 }
 
 // Dedupe keeps one event per non-empty DedupeKey (the one with the most tokens; ties →
@@ -153,6 +163,10 @@ func Merge(ledger *state.Buckets, fresh map[BucketKey]*state.Totals, replace boo
 	for k, t := range fresh {
 		ks := k.String()
 		rec := ledger.Items[ks]
+		if rec == nil && *t == (state.Totals{}) {
+			// A zero correction only matters for a bucket we already reported.
+			continue
+		}
 		nt := *t
 		if rec != nil && !replace {
 			nt = maxTotals(rec.Totals, nt)

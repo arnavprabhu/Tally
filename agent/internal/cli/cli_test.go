@@ -182,3 +182,51 @@ func TestBackoff(t *testing.T) {
 		t.Fatal("backoff schedule")
 	}
 }
+
+func TestUpdate(t *testing.T) {
+	t.Setenv("TALLY_CONFIG_DIR", t.TempDir())
+	t.Setenv("TALLY_STATE_DIR", t.TempDir())
+	t.Setenv("TALLY_TOKEN", "")
+	t.Setenv("TALLY_INSTALL_DIR", "")
+	t.Setenv("HOME", t.TempDir()) // no background service to restart
+
+	// Unreachable server: must fail, not "succeed" by running an empty script.
+	t.Setenv("TALLY_SERVER", "http://127.0.0.1:1")
+	if _, errOut, code := run(t, "", "update"); code == 0 || !strings.Contains(errOut, "download") {
+		t.Fatalf("unreachable server: code=%d stderr=%q", code, errOut)
+	}
+
+	out := t.TempDir() + "/env.txt"
+	body := "#!/bin/sh\nprintf '%s' \"$TALLY_INSTALL_DIR\" > '" + out + "'\n"
+	notScript := false
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if notScript {
+			io.WriteString(w, "<html>captive portal</html>")
+			return
+		}
+		io.WriteString(w, body)
+	}))
+	defer srv.Close()
+	t.Setenv("TALLY_SERVER", srv.URL)
+
+	if _, errOut, code := run(t, "", "update"); code != 0 {
+		t.Fatalf("update failed: %d %s", code, errOut)
+	}
+	got, _ := os.ReadFile(out)
+	if want := installDir(); want == "" || string(got) != want {
+		t.Fatalf("installer TALLY_INSTALL_DIR = %q, want the running binary's dir %q", got, want)
+	}
+	// An explicit TALLY_INSTALL_DIR wins.
+	t.Setenv("TALLY_INSTALL_DIR", "/opt/custom")
+	if _, _, code := run(t, "", "update"); code != 0 {
+		t.Fatal("update with TALLY_INSTALL_DIR failed")
+	}
+	if got, _ := os.ReadFile(out); string(got) != "/opt/custom" {
+		t.Fatalf("explicit dir overridden: %q", got)
+	}
+	// A non-script response is rejected before anything runs.
+	notScript = true
+	if _, errOut, code := run(t, "", "update"); code == 0 || !strings.Contains(errOut, "installer script") {
+		t.Fatalf("non-script accepted: code=%d stderr=%q", code, errOut)
+	}
+}

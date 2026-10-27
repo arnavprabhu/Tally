@@ -1,8 +1,9 @@
-// Weekly summary email (sent by the daily cron on Mondays).
+// Weekly summary email (sent by the daily cron on Mondays at 12:00 UTC, when the previous
+// week has ended in every time zone from UTC-12 to UTC+14).
 import { sql } from "drizzle-orm";
-import { queryRows, num } from "./db-util";
+import { queryRows } from "./db-util";
 import { sendEmail } from "./email";
-import { getSpendByProvider, getSpendTotals } from "./metrics";
+import { getSpendByProvider, getSpendTotals, getUsageCounts } from "./metrics";
 import { getUserSettings } from "./settings";
 import { periodRange } from "./time";
 import { getAppUrl } from "./url";
@@ -16,17 +17,11 @@ export async function buildWeeklySummary(userId: string, now = new Date()) {
   // Previous full ISO week.
   const prev = periodRange("week", new Date(thisWeek.start.getTime() - 3600_000), settings.timezone);
   const opts = { from: prev.start, to: prev.end, timezone: settings.timezone, now };
-  const [totals, providers, tok] = await Promise.all([
+  const [totals, providers, { tokens, requests }] = await Promise.all([
     getSpendTotals(userId, opts),
     getSpendByProvider(userId, opts),
-    queryRows<{ tokens: string | null; requests: string | null }>(sql`
-      SELECT sum(input_tokens + output_tokens + cache_read_tokens + cache_write_tokens + reasoning_tokens)::text AS tokens,
-             sum(requests)::text AS requests
-      FROM usage_hourly WHERE user_id = ${userId}
-        AND hour >= ${prev.start.toISOString()}::timestamptz AND hour < ${prev.end.toISOString()}::timestamptz`),
+    getUsageCounts(userId, opts),
   ]);
-  const tokens = num(tok[0]?.tokens);
-  const requests = num(tok[0]?.requests);
   const lines = [
     `Your AI usage for ${prev.key} (${prev.start.toISOString().slice(0, 10)} → ${new Date(prev.end.getTime() - 1).toISOString().slice(0, 10)}):`,
     "",

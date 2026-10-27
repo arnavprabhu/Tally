@@ -249,6 +249,34 @@ async function compute(userId: string, opts: SpendOptions): Promise<Computed> {
   return out;
 }
 
+/**
+ * Token and request totals for the range with the dashboard's source rule: per (account,
+ * local day) billing_api rows count only when that cell has no local_log/provider_api rows
+ * (a provider can report the same usage both ways, e.g. DeepSeek falling back from billing
+ * to usage data). Hidden accounts are excluded unless includeHidden.
+ */
+export async function getUsageCounts(userId: string, opts: SpendOptions): Promise<{ tokens: number; requests: number }> {
+  const tz = safeTimeZone(opts.timezone ?? "UTC");
+  const rows = await queryRows<{ tokens: string | number | null; requests: string | number | null }>(sql`
+    WITH r AS (
+      SELECT u.provider, u.account_key, u.source, (u.hour AT TIME ZONE ${tz})::date AS d, COALESCE(pa.hidden, false) AS hidden,
+             u.input_tokens + u.output_tokens + u.cache_read_tokens + u.cache_write_tokens + u.reasoning_tokens AS tokens,
+             u.requests
+      FROM usage_hourly u
+      LEFT JOIN provider_accounts pa ON pa.user_id = u.user_id AND pa.provider = u.provider AND pa.account_key = u.account_key
+      WHERE u.user_id = ${userId}
+        AND u.hour >= ${opts.from.toISOString()}::timestamptz AND u.hour < ${opts.to.toISOString()}::timestamptz
+    ), has_local AS (
+      SELECT DISTINCT provider, account_key, d FROM r WHERE source <> 'billing_api'
+    )
+    SELECT sum(r.tokens)::text AS tokens, sum(r.requests)::text AS requests
+    FROM r
+    WHERE (${Boolean(opts.includeHidden)} OR NOT r.hidden)
+      AND NOT (r.source = 'billing_api' AND EXISTS (
+        SELECT 1 FROM has_local l WHERE l.provider = r.provider AND l.account_key = r.account_key AND l.d = r.d))`);
+  return { tokens: num(rows[0]?.tokens), requests: num(rows[0]?.requests) };
+}
+
 /** Totals for the range (both bases + components). */
 export async function getSpendTotals(userId: string, opts: SpendOptions): Promise<SpendTotals> {
   const c = await compute(userId, opts);

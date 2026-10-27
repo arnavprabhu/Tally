@@ -1,11 +1,15 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"net/http"
 	"os"
 	"os/exec"
+	"path/filepath"
 	goruntime "runtime"
 	"strings"
 	"time"
@@ -252,6 +256,46 @@ func cmdStatus(b Build, args []string) error {
 
 /* ───────── update ───────── */
 
+// fetchInstaller downloads install.sh and rejects anything that is not a shell script
+// (error pages, empty bodies, captive portals).
+func fetchInstaller(url string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("%s returned HTTP %d", url, resp.StatusCode)
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return nil, err
+	}
+	if !bytes.HasPrefix(body, []byte("#!")) {
+		return nil, fmt.Errorf("%s did not return an installer script", url)
+	}
+	return body, nil
+}
+
+// installDir is the directory of the running tally binary (symlinks resolved), or ""
+// when it cannot be determined.
+func installDir() string {
+	exe, err := os.Executable()
+	if err != nil {
+		return ""
+	}
+	if real, err := filepath.EvalSymlinks(exe); err == nil {
+		exe = real
+	}
+	return filepath.Dir(exe)
+}
+
 func cmdUpdate(b Build, args []string) error {
 	fs := newFlags("update")
 	if err := fs.Parse(args); err != nil {
@@ -262,8 +306,34 @@ func cmdUpdate(b Build, args []string) error {
 		return err
 	}
 	url := cfg.ServerURL(b.DefaultServer) + "/install.sh"
-	fmt.Fprintf(stdout, "running %s\n", url)
-	cmd := exec.Command("sh", "-c", `curl -fsSL "$0" | sh`, url)
+	// Download first and check the result: with `curl … | sh` a failed download
+	// feeds sh an empty script, which "succeeds" without updating anything.
+	fmt.Fprintf(stdout, "downloading %s\n", url)
+	script, err := fetchInstaller(url)
+	if err != nil {
+		return fmt.Errorf("could not download the installer: %w", err)
+	}
+	f, err := os.CreateTemp("", "tally-install-*.sh")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name())
+	if _, err := f.Write(script); err != nil {
+		f.Close()
+		return err
+	}
+	if err := f.Close(); err != nil {
+		return err
+	}
+	cmd := exec.Command("sh", f.Name())
+	cmd.Env = os.Environ()
+	// Update this binary where it lives (a custom TALLY_INSTALL_DIR install, or the
+	// path the background service runs), not the installer's default ~/.local/bin.
+	if os.Getenv("TALLY_INSTALL_DIR") == "" {
+		if dir := installDir(); dir != "" {
+			cmd.Env = append(cmd.Env, "TALLY_INSTALL_DIR="+dir)
+		}
+	}
 	cmd.Stdout, cmd.Stderr, cmd.Stdin = stdout, stderr, os.Stdin
 	if err := cmd.Run(); err != nil {
 		return fmt.Errorf("installer failed: %w", err)

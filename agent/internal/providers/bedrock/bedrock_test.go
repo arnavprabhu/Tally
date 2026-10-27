@@ -132,3 +132,66 @@ func TestCredsFromProfileFile(t *testing.T) {
 		t.Fatal("no creds expected")
 	}
 }
+
+// One region failing must not shrink usage already collected from it: each region's
+// last good CloudWatch result is kept until that region answers again.
+func TestCloudWatchRegionFailureKeepsCache(t *testing.T) {
+	now := time.Date(2026, 10, 26, 15, 30, 0, 0, time.UTC)
+	h := time.Date(2026, 10, 26, 13, 0, 0, 0, time.UTC)
+	failWest := false
+	calls := map[string]int{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/sts/":
+			fmt.Fprint(w, `<GetCallerIdentityResponse><GetCallerIdentityResult><Account>123456789012</Account></GetCallerIdentityResult></GetCallerIdentityResponse>`)
+		case strings.HasPrefix(r.URL.Path, "/cw/"):
+			region := strings.Trim(strings.TrimPrefix(r.URL.Path, "/cw/"), "/")
+			calls[region]++
+			if region == "us-west-2" && failWest {
+				w.WriteHeader(500)
+				fmt.Fprint(w, `{"__type":"InternalFailure"}`)
+				return
+			}
+			fmt.Fprintf(w, `{"MetricDataResults":[{"Id":"inp","Label":"anthropic.claude-sonnet-4-5-20250929-v1:0","Timestamps":[%d],"Values":[100]}]}`, h.Unix())
+		default:
+			w.WriteHeader(404)
+		}
+	}))
+	defer srv.Close()
+	stsEndpoint = srv.URL + "/sts/"
+	cwEndpoint = func(region string) string { return srv.URL + "/cw/" + region + "/" }
+
+	p := &Provider{}
+	collect := func(at time.Time) (int64, error) {
+		env := (&core.Env{Now: at, HTTP: srv.Client(), Home: t.TempDir(), Options: map[string]string{
+			"access_key_id": "AKIATEST", "regions": "us-east-1,us-west-2", "cost_explorer": "false"}}).WithAPIKey("secret")
+		res, err := p.Collect(context.Background(), env)
+		var in int64
+		for _, e := range res.Events {
+			if e.Time.Equal(h) {
+				in += e.Tokens.Input
+			}
+		}
+		return in, err
+	}
+	if in, err := collect(now); err != nil || in != 200 {
+		t.Fatalf("first collect: %d tokens, err %v", in, err)
+	}
+	failWest = true
+	in, err := collect(now.Add(61 * time.Minute))
+	if err == nil {
+		t.Fatal("expected the us-west-2 error to be reported")
+	}
+	if in != 200 {
+		t.Fatalf("partial failure shrank hour %v to %d tokens, want 200", h, in)
+	}
+	// The failed region is retried on the next sync; the healthy one waits for its interval.
+	failWest = false
+	east := calls["us-east-1"]
+	if in, err := collect(now.Add(66 * time.Minute)); err != nil || in != 200 {
+		t.Fatalf("recovery collect: %d tokens, err %v", in, err)
+	}
+	if calls["us-east-1"] != east {
+		t.Fatalf("healthy region re-queried before its interval (%d → %d calls)", east, calls["us-east-1"])
+	}
+}

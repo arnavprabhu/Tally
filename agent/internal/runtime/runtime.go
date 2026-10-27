@@ -370,7 +370,7 @@ func (r *Runtime) Sync(ctx context.Context, opt SyncOptions) (*SyncResult, error
 		if res := run.Result; res != nil {
 			evs := make([]core.UsageEvent, 0, len(res.Events))
 			for _, e := range res.Events {
-				if NormalizeEvent(&e, run.ID, minT, maxT) {
+				if NormalizeEvent(&e, run.ID, minT, maxT, res.Replace) {
 					evs = append(evs, e)
 				}
 			}

@@ -224,6 +224,15 @@ export function buildIngestStatements(userId: string, deviceId: string, d: Parse
   const stmts: SQL[] = [];
   const explicit = explicitAccounts(d);
   const implicit = implicitAccounts(d);
+  const accountWide = d.usage.filter((r) => r.source !== "local_log");
+
+  if (accountWide.length) {
+    // Serialize this user's ingests that replace account-wide rows. Without it, two
+    // machines uploading the same vendor bucket can both run their DELETE before either
+    // INSERT commits, and both copies survive (device_id is part of the key). Taken
+    // first so it always precedes the row locks the upserts below take.
+    stmts.push(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`tally:ingest:${userId}`}, 0))`);
+  }
 
   if (explicit.length) {
     stmts.push(sql`
@@ -248,8 +257,7 @@ export function buildIngestStatements(userId: string, deviceId: string, d: Parse
   if (d.usage.length) {
     // Vendor-API rows (billing_api / provider_api) describe the whole account, not this machine.
     // If the same account is collected on several machines, keep only the latest device's row
-    // per bucket so it is never double counted.
-    const accountWide = d.usage.filter((r) => r.source !== "local_log");
+    // per bucket so it is never double counted (serialized by the advisory lock above).
     if (accountWide.length) {
       stmts.push(sql`
         DELETE FROM usage_hourly u

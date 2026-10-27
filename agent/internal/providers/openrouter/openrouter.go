@@ -19,6 +19,9 @@ const (
 	id          = "openrouter"
 	defaultBase = "https://openrouter.ai/api/v1"
 	activityURL = "https://openrouter.ai/api/v1/activity"
+	// aggregateModel is the model of the per-day aggregate bucket booked when per-model
+	// activity is unavailable (the runtime normalizes "" to "unknown").
+	aggregateModel = ""
 )
 
 func init() {
@@ -130,7 +133,7 @@ func fetch(ctx context.Context, env *core.Env, r *apikit.Result) error {
 	// Without per-model activity, book this key's spend for today (UTC) as one
 	// aggregate bucket. usage_daily resets at 00:00 UTC, so the day's last sync wins.
 	if !activityOK && keyOK && !kd.Data.IsManagementKey && kd.Data.UsageDaily != nil {
-		r.Event("", apikit.DayStart(r.Now()), core.Tokens{}, 0, *kd.Data.UsageDaily, core.SourceBillingAPI)
+		r.Event(aggregateModel, apikit.DayStart(r.Now()), core.Tokens{}, 0, *kd.Data.UsageDaily, core.SourceBillingAPI)
 	}
 
 	if !creditsOK && !keyOK && !activityOK {
@@ -213,6 +216,13 @@ func fetchActivity(ctx context.Context, c *apikit.Client, r *apikit.Result) erro
 				rows = append(rows, row)
 			}
 		}
+	}
+	// Days covered by activity replace any aggregate booked for them while activity was
+	// unavailable (see fetch): emit a zero for the aggregate bucket of every covered day.
+	// The runtime only applies a zero to a bucket it already reported, so this costs
+	// nothing when there was no aggregate.
+	for d, _ := time.Parse("2006-01-02", cutoff); d.Format("2006-01-02") <= latest; d = d.AddDate(0, 0, 1) {
+		r.Event(aggregateModel, d, core.Tokens{}, 0, 0, core.SourceBillingAPI)
 	}
 	seen := map[string]bool{}
 	for _, row := range rows {

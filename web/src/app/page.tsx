@@ -1,30 +1,51 @@
 import Link from "next/link";
 import { SiteFooter, SiteHeader } from "@/components/site-chrome";
 import { InstallSteps } from "@/components/install-steps";
-import { Legend, StackedBars } from "@/components/charts/stacked-bars";
+import { StackedBars } from "@/components/charts/stacked-bars";
 import { Meter } from "@/components/charts/meter";
 import { fmtUsd } from "@/lib/data/format";
 
-// Deterministic demo data for the hero preview (no randomness → static prerender).
-const DEMO_DAYS = Array.from({ length: 14 }, (_, i) => `2026-10-${String(13 + i).padStart(2, "0")}`);
+// Hero preview: a fixed, realistic two weeks for a heavy multi-tool user (Claude Max
+// doing most of the work, Hermes Agent over API + subscriptions, Cursor, SuperGrok,
+// Codex, Pi). Static data → static prerender.
+const DEMO_DAYS = Array.from({ length: 14 }, (_, i) => `2026-10-${String(14 + i).padStart(2, "0")}`);
 const DEMO_SERIES = [
   { key: "claude", label: "Claude", index: 0, total: 0 },
-  { key: "codex", label: "Codex", index: 1, total: 0 },
+  { key: "hermes", label: "Hermes", index: 1, total: 0 },
   { key: "cursor", label: "Cursor", index: 2, total: 0 },
-  { key: "openrouter", label: "OpenRouter", index: 3, total: 0 },
+  { key: "grok", label: "Grok", index: 3, total: 0 },
+  { key: "codex", label: "Codex", index: 4, total: 0 },
+  { key: "pi", label: "Pi", index: 5, total: 0 },
 ];
-const DEMO_VALUES = DEMO_DAYS.map((_, i) => {
-  const w = (i % 7 === 5 || i % 7 === 6 ? 0.35 : 1) * (0.7 + ((i * 37) % 11) / 18);
-  return [38 * w, 21 * w * (1 + (i % 3) / 4), 9 * w, 4 * w * ((i * 5) % 4)].map((v) => Math.round(v * 100) / 100);
-});
+// [claude, hermes, cursor, grok, codex, pi] API-equivalent $ per day
+const DEMO_VALUES = [
+  [112.4, 0, 3.1, 0, 0, 0.42],
+  [158.2, 0, 2.4, 0, 0, 0],
+  [227.9, 4.1, 3.2, 0, 0, 0.18],
+  [84.3, 0, 3.4, 0, 1.9, 0],
+  [151.6, 6.2, 4.3, 0, 0, 0],
+  [71.8, 0, 6.9, 0, 0, 0],
+  [18.4, 0, 7.2, 0, 0, 0.31],
+  [115.2, 0, 33.1, 0, 4.8, 0],
+  [39.3, 0, 6.1, 0, 0, 0.2],
+  [48.1, 2.3, 4.4, 0, 0, 0],
+  [77.4, 0, 2.2, 0, 5.1, 0],
+  [270.8, 0, 9.3, 0, 10.9, 0],
+  [160.2, 133.4, 9.1, 5.8, 2.2, 0],
+  [57.9, 182.3, 54.6, 135.9, 3.1, 0],
+];
 DEMO_SERIES.forEach((s, si) => (s.total = DEMO_VALUES.reduce((a, r) => a + r[si], 0)));
+const DEMO_API = DEMO_SERIES.reduce((a, s) => a + s.total, 0);
+// Subscriptions prorated over 14 days (Claude Max 5x, ChatGPT Plus, SuperGrok, Cursor Pro,
+// ClinePass) plus pay-per-token API billed through Hermes.
+const DEMO_REAL = 84.0 + 131.6;
 const fmtShort = (n: number) => fmtUsd(n, { compact: true });
 
 const TRACKS = [
   ["Tokens", "Input, output, cache read/write, reasoning — per hour, per model, per project."],
   ["API-equivalent value", "What your usage would cost at public list prices, from a versioned pricing table."],
   ["Real spend", "Subscriptions prorated per day plus actually-billed API dollars. The number your card sees."],
-  ["Plan limits", "Claude 5-hour & weekly windows, Codex, Cursor and more — live %, reset countdowns."],
+  ["Plan limits", "Claude 5-hour & weekly windows, Codex, Cursor, SuperGrok and more — live %, reset countdowns."],
   ["Every machine", "One agent per laptop, server or VM. Buckets merge without double counting."],
   ["Every account", "Personal, work, API keys. Rename or hide any account label."],
 ];
@@ -81,10 +102,10 @@ export default function Home() {
               </div>
               <div className="grid grid-cols-2 md:grid-cols-4 gap-[2px] bg-fg border-b-2 border-fg">
                 {[
-                  ["Real spend", "$92.40"],
-                  ["API-equiv value", fmtUsd(DEMO_SERIES.reduce((a, s) => a + s.total, 0))],
-                  ["Tokens", "412M"],
-                  ["Value multiplier", (DEMO_SERIES.reduce((a, s) => a + s.total, 0) / 92.4).toFixed(1) + "×"],
+                  ["Real spend", fmtUsd(DEMO_REAL)],
+                  ["API-equiv value", fmtUsd(DEMO_API)],
+                  ["Tokens", "4.6B"],
+                  ["Value multiplier", (DEMO_API / DEMO_REAL).toFixed(1) + "×"],
                 ].map(([k, v]) => (
                   <div
                     key={k}
@@ -104,21 +125,26 @@ export default function Home() {
                   values={DEMO_VALUES}
                   format={fmtShort}
                   currentBucket={DEMO_DAYS[DEMO_DAYS.length - 1]}
+                  legend
                 />
-                <div className="mt-4 flex flex-col md:flex-row md:items-end gap-6 justify-between">
-                  <Legend series={DEMO_SERIES} format={fmtShort} />
-                  <div className="grid gap-2 min-w-[260px]">
-                    <div className="flex justify-between font-mono text-xs">
-                      <span className="uppercase font-bold">Claude · 5-hour</span>
-                      <span>62% · resets 1H 48M</span>
+                <div className="mt-5 grid lg:grid-cols-3 gap-x-8 gap-y-4">
+                  {(
+                    [
+                      ["Claude · weekly", 38, "resets 3D 04H"],
+                      ["Cursor · monthly", 74, "resets 12D"],
+                      ["Grok · weekly", 93, "resets 1D 06H"],
+                    ] as const
+                  ).map(([name, pct, reset]) => (
+                    <div key={name} className="grid gap-2">
+                      <div className="flex justify-between gap-3 font-mono text-xs">
+                        <span className="uppercase font-bold">{name}</span>
+                        <span>
+                          {pct}% · {reset}
+                        </span>
+                      </div>
+                      <Meter percent={pct} label={`${name} window`} size="sm" />
                     </div>
-                    <Meter percent={62} label="Claude 5-hour window" size="sm" />
-                    <div className="flex justify-between font-mono text-xs">
-                      <span className="uppercase font-bold">Claude · weekly</span>
-                      <span>31% · resets 3D 04H</span>
-                    </div>
-                    <Meter percent={31} label="Claude weekly window" size="sm" />
-                  </div>
+                  ))}
                 </div>
               </div>
             </div>

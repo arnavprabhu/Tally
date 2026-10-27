@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/arnavprabhu/tally/agent/internal/core"
+	"github.com/arnavprabhu/tally/agent/internal/providers/safehttp"
 )
 
 // window is one normalised quota window (CodexBar RateWindow).
@@ -327,8 +328,10 @@ func chatGPTUsageURL(codexHome string) string {
 }
 
 func fetchWham(ctx context.Context, client *http.Client, url, accessToken, accountID string, now time.Time) (*rateSnapshot, error) {
-	if !strings.HasPrefix(url, "https://") && !strings.HasPrefix(url, "http://127.0.0.1") && !strings.HasPrefix(url, "http://localhost") {
-		return nil, fmt.Errorf("refusing non-https usage url")
+	// chatgpt_base_url comes from ~/.codex/config.toml; the OAuth bearer may only go
+	// to OpenAI's own hosts (or an exact loopback host for a local proxy).
+	if err := safehttp.CheckVendorURL(url, "chatgpt.com", "openai.com"); err != nil {
+		return nil, fmt.Errorf("usage url: %w", err)
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
@@ -341,9 +344,7 @@ func fetchWham(ctx context.Context, client *http.Client, url, accessToken, accou
 	if accountID != "" {
 		req.Header.Set("ChatGPT-Account-Id", accountID)
 	}
-	if client == nil {
-		client = &http.Client{Timeout: 10 * time.Second}
-	}
+	client = safehttp.Client(client) // ChatGPT-Account-Id is forwarded across hosts by net/http
 	resp, err := client.Do(req)
 	if err != nil {
 		return nil, err

@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/arnavprabhu/tally/agent/internal/core"
+	"github.com/arnavprabhu/tally/agent/internal/providers/safehttp"
 )
 
 // usageURL is the Claude OAuth usage endpoint used by CodexBar (ClaudeOAuthUsageFetcher).
@@ -192,10 +193,7 @@ func fetchLimits(ctx context.Context, env *core.Env, creds *oauthCreds, accountK
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("anthropic-beta", oauthBetaHeader)
 	req.Header.Set("User-Agent", "claude-code/"+version)
-	client := env.HTTP
-	if client == nil {
-		client = &http.Client{Timeout: 10 * time.Second}
-	}
+	client := safehttp.Client(env.HTTP) // never follow credentialed redirects off-host
 	resp, err := client.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("usage request failed: %w", scrubErr(err))

@@ -11,6 +11,7 @@ import (
 
 	"github.com/arnavprabhu/tally/agent/internal/core"
 	"github.com/arnavprabhu/tally/agent/internal/providers/gatewaykit"
+	"github.com/arnavprabhu/tally/agent/internal/providers/safehttp"
 )
 
 const (
@@ -78,6 +79,10 @@ func budget(ctx context.Context, env *core.Env, r *gatewaykit.Result, tok, team 
 	base := gatewaykit.Setting(env, "api_base_url")
 	if base == "" {
 		base = defaultAPIBase
+	}
+	// The override receives the Vercel access token: only vercel.com hosts (or loopback).
+	if err := safehttp.CheckVendorURL(base, "vercel.com"); err != nil {
+		return fmt.Errorf("Vercel: api_base_url: %w", err)
 	}
 	c := gatewaykit.NewClient(env, "Vercel", gatewaykit.Bearer(tok))
 	var u struct {

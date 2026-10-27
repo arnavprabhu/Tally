@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/arnavprabhu/tally/agent/internal/config"
 	"github.com/arnavprabhu/tally/agent/internal/core"
 )
 
@@ -194,9 +195,23 @@ type Client struct {
 func New(server, token, userAgent string) *Client {
 	return &Client{
 		Server: strings.TrimRight(server, "/"), Token: token, UserAgent: userAgent,
-		HTTP:    &http.Client{Timeout: 60 * time.Second},
+		HTTP:    &http.Client{Timeout: 60 * time.Second, CheckRedirect: SameOriginRedirect},
 		Retries: 4, BaseBackoff: time.Second,
 	}
+}
+
+// SameOriginRedirect is an http.Client CheckRedirect that only follows redirects to
+// the same scheme and host as the original request, so the device token (and the
+// update channel) can't be bounced to another host or downgraded to plain http.
+func SameOriginRedirect(req *http.Request, via []*http.Request) error {
+	if len(via) >= 5 {
+		return errors.New("stopped after 5 redirects")
+	}
+	first := via[0].URL
+	if req.URL.Scheme != first.Scheme || !strings.EqualFold(req.URL.Host, first.Host) {
+		return fmt.Errorf("refusing redirect from %s://%s to %s://%s", first.Scheme, first.Host, req.URL.Scheme, req.URL.Host)
+	}
+	return nil
 }
 
 func (c *Client) sleep(ctx context.Context, d time.Duration) error {
@@ -216,6 +231,9 @@ func (c *Client) sleep(ctx context.Context, d time.Duration) error {
 // do sends one request and decodes a JSON reply into out (if non-nil).
 // Returns the status code, Retry-After (if any) and an error for non-2xx.
 func (c *Client) do(ctx context.Context, method, path string, body any, auth bool, out any) (int, time.Duration, error) {
+	if err := config.CheckServerURL(c.Server); err != nil {
+		return 0, 0, err
+	}
 	var rd io.Reader
 	if body != nil {
 		b, err := json.Marshal(body)
@@ -399,4 +417,14 @@ func (c *Client) FetchAgentConfig(ctx context.Context) (*AgentConfig, error) {
 		return nil, err
 	}
 	return &out, nil
+}
+
+// RevokeSelf asks the server to revoke this device's token (POST /api/device/revoke),
+// so a logged-out machine's token stops working even if it was copied.
+func (c *Client) RevokeSelf(ctx context.Context) error {
+	status, _, err := c.do(ctx, http.MethodPost, "/api/device/revoke", nil, true, nil)
+	if status == http.StatusUnauthorized {
+		return ErrUnauthorized
+	}
+	return err
 }

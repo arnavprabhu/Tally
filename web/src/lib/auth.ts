@@ -20,6 +20,32 @@ if (process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET) {
   };
 }
 
+/**
+ * Per-recipient cap on auth emails (sign-in links, verification, password
+ * reset), on top of Better Auth's per-IP limits, so nobody can use Tally to
+ * flood one inbox from many IPs. Over the cap we silently skip the send: the
+ * caller sees the same response either way, so this leaks nothing about the
+ * address. Fails closed (no email) if the shared counter is down.
+ */
+async function allowAuthEmail(kind: string, email: string): Promise<boolean> {
+  const r = await rateLimit(`auth-email:${kind}:${email.trim().toLowerCase()}`, 5, 60 * 60_000, { failClosed: true });
+  if (!r.ok) console.warn(`[auth] ${kind} email suppressed: per-recipient limit`);
+  return r.ok;
+}
+
+/**
+ * Origins Better Auth accepts. Vercel deployment URLs (per-deployment and
+ * per-branch aliases) are trusted only on preview/development deployments; in
+ * production only the canonical app URL and the production domain are.
+ */
+const trustedOrigins = [
+  process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000",
+  ...(process.env.VERCEL_PROJECT_PRODUCTION_URL ? [`https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`] : []),
+  ...(process.env.VERCEL_ENV !== "production"
+    ? [process.env.VERCEL_URL, process.env.VERCEL_BRANCH_URL].filter(Boolean).map((h) => `https://${h}`)
+    : []),
+];
+
 export const auth = betterAuth({
   baseURL: process.env.BETTER_AUTH_URL ?? process.env.NEXT_PUBLIC_APP_URL,
   secret: process.env.BETTER_AUTH_SECRET,
@@ -32,6 +58,9 @@ export const auth = betterAuth({
       verification: schema.verification,
     },
   }),
+  // Email + password is on in every environment (SPEC "Auth"): it requires a
+  // verified email, revokes sessions on reset, and its endpoints use the shared,
+  // fail-closed rate limiter below.
   emailAndPassword: {
     enabled: true,
     minPasswordLength: 8,
@@ -40,6 +69,7 @@ export const auth = betterAuth({
     requireEmailVerification: true,
     revokeSessionsOnPasswordReset: true,
     sendResetPassword: async ({ user, url }) => {
+      if (!(await allowAuthEmail("reset", user.email))) return;
       await sendEmail({
         to: user.email,
         subject: "Reset your Tally password",
@@ -49,9 +79,12 @@ export const auth = betterAuth({
   },
   emailVerification: {
     sendOnSignUp: true,
+    // Only fires after the correct password for an existing, unverified account
+    // (so it can't target arbitrary addresses), and is capped per recipient.
     sendOnSignIn: true,
     autoSignInAfterVerification: true,
     sendVerificationEmail: async ({ user, url }) => {
+      if (!(await allowAuthEmail("verify", user.email))) return;
       await sendEmail({
         to: user.email,
         subject: "Confirm your email for Tally",
@@ -68,7 +101,8 @@ export const auth = betterAuth({
       consume: async (key, rule) => {
         const path = key.slice(key.lastIndexOf("|") + 1);
         const shared = /^\/(sign-in|sign-up|forget-password|request-password-reset|reset-password|send-verification-email|magic-link)/.test(path);
-        const r = await rateLimit(`auth:${key}`, rule.max, rule.window * 1000, { shared });
+        // Shared (credential / email) paths fail closed if the counter store is down.
+        const r = await rateLimit(`auth:${key}`, rule.max, rule.window * 1000, { shared, failClosed: shared });
         return { allowed: r.ok, retryAfter: r.ok ? null : r.retryAfter };
       },
     },
@@ -84,17 +118,19 @@ export const auth = betterAuth({
       plan: { type: "string", required: false, defaultValue: "free", input: false },
     },
   },
-  trustedOrigins: [
-    process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000",
-    ...(process.env.VERCEL_URL ? [`https://${process.env.VERCEL_URL}`] : []),
-    ...(process.env.VERCEL_PROJECT_PRODUCTION_URL
-      ? [`https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`]
-      : []),
-  ],
+  trustedOrigins,
+  // Hash verification identifiers (password-reset tokens, OAuth state, …) at
+  // rest so a DB read can't be replayed. Lookups fall back to plain rows, so
+  // reset links issued before this change keep working until they expire
+  // (magic links issued before it stop working; they only live 10 minutes).
+  verification: { storeIdentifier: "hashed" },
   plugins: [
     magicLink({
       expiresIn: 60 * 10,
+      // Store only a hash of the sign-in token.
+      storeToken: "hashed",
       sendMagicLink: async ({ email, url }) => {
+        if (!(await allowAuthEmail("magic-link", email))) return;
         await sendEmail({
           to: email,
           subject: "Your Tally sign-in link",

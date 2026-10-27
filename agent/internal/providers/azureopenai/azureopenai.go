@@ -26,6 +26,7 @@ import (
 	"time"
 
 	"github.com/arnavprabhu/tally/agent/internal/core"
+	"github.com/arnavprabhu/tally/agent/internal/providers/safehttp"
 )
 
 const providerID = "azureopenai"
@@ -110,10 +111,7 @@ func (p *Provider) Collect(ctx context.Context, env *core.Env) (*core.Result, er
 	if now.IsZero() {
 		now = time.Now()
 	}
-	hc := env.HTTP
-	if hc == nil {
-		hc = &http.Client{Timeout: 10 * time.Second}
-	}
+	hc := safehttp.Client(env.HTTP) // never follow credentialed redirects off-host
 	label := opt(env, "label")
 	if label == "" {
 		id := strings.TrimPrefix(c.scope, "/subscriptions/")

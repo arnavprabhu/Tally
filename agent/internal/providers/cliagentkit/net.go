@@ -14,24 +14,20 @@ import (
 	"strings"
 	"time"
 
+	"github.com/arnavprabhu/tally/agent/internal/providers/safehttp"
 	_ "modernc.org/sqlite" // read-only access to CLI state databases
 )
 
 /* ───────── HTTP ───────── */
 
-// HTTPError is returned for non-2xx responses. Body is truncated and never contains
-// request credentials (it's the server's response).
+// HTTPError is returned for non-2xx responses. It carries the status only: a
+// vendor's error body can echo the presented token/cookie, and these errors end up
+// in the agent log.
 type HTTPError struct {
 	Status int
-	Body   string
 }
 
-func (e *HTTPError) Error() string {
-	if e.Body == "" {
-		return fmt.Sprintf("HTTP %d", e.Status)
-	}
-	return fmt.Sprintf("HTTP %d: %s", e.Status, e.Body)
-}
+func (e *HTTPError) Error() string { return fmt.Sprintf("HTTP %d", e.Status) }
 
 // IsAuthError reports a 401/403 response.
 func IsAuthError(err error) bool {
@@ -46,30 +42,34 @@ func Do(ctx context.Context, client *http.Client, req *http.Request) ([]byte, er
 	if client == nil {
 		client = &http.Client{Timeout: 10 * time.Second}
 	}
+	// Request headers carry credentials: never follow a redirect off-host.
+	client = safehttp.Client(client)
 	cctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	req = req.WithContext(cctx)
 	resp, err := client.Do(req)
 	if err != nil {
-		return nil, err
+		return nil, scrubErr(req.URL.Host, err)
 	}
 	defer resp.Body.Close()
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxBody))
 	if err != nil {
-		return nil, err
+		return nil, scrubErr(req.URL.Host, err)
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		snippet := strings.TrimSpace(string(body))
-		if len(snippet) > 200 {
-			snippet = snippet[:200]
-		}
-		// Don't echo HTML pages.
-		if strings.HasPrefix(snippet, "<") {
-			snippet = ""
-		}
-		return body, &HTTPError{Status: resp.StatusCode, Body: snippet}
+		return body, &HTTPError{Status: resp.StatusCode}
 	}
 	return body, nil
+}
+
+// scrubErr drops the full URL (query params can carry identifiers) that
+// *url.Error embeds, keeping only the host.
+func scrubErr(host string, err error) error {
+	var ue *url.Error
+	if errors.As(err, &ue) {
+		return fmt.Errorf("request to %s: %w", host, ue.Err)
+	}
+	return err
 }
 
 // Request builds an *http.Request with headers. body may be nil, []byte, string or any JSON value.

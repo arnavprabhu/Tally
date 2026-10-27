@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { authClient } from "@/lib/auth-client";
+import { safeNext } from "@/lib/safe-next";
 
 const ICONS: Record<string, React.ReactNode> = {
   github: (
@@ -31,8 +32,10 @@ function Divider({ label }: { label: string }) {
   );
 }
 
-export function LoginForm({ providers, next }: { providers: string[]; next: string }) {
+export function LoginForm({ providers, next: rawNext }: { providers: string[]; next: string }) {
   const router = useRouter();
+  // Already sanitised on the server; re-check so this component is safe on its own.
+  const next = safeNext(rawNext);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);

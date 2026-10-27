@@ -1,47 +1,118 @@
 package cli
 
 import (
+	"archive/tar"
+	"bytes"
+	"compress/gzip"
 	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
+	"fmt"
 	"io"
 	"log"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	goruntime "runtime"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/arnavprabhu/tally/agent/internal/config"
+	"github.com/arnavprabhu/tally/agent/internal/release"
 	"github.com/arnavprabhu/tally/agent/internal/state"
 )
 
-// releaseServer serves version.txt and an install.sh that records it ran.
+// releaseServer serves a signed release (manifest + signature + tarball) for this
+// platform, signed with a throwaway key the test trusts.
 type releaseServer struct {
 	*httptest.Server
-	version   atomic.Value // string
-	installed atomic.Int32
-	marker    string
+	priv       ed25519.PrivateKey
+	mu         sync.Mutex
+	manifest   []byte
+	sig        []byte
+	tarball    []byte
+	downloads  atomic.Int32
+	target     string // the "installed binary" the updater replaces
+	tamperBody bool
 }
 
 func newReleaseServer(t *testing.T, version string) *releaseServer {
 	t.Helper()
-	rs := &releaseServer{marker: filepath.Join(t.TempDir(), "ran")}
-	rs.version.Store(version)
+	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
+	oldKeys := release.PublicKeys
+	release.PublicKeys = []string{base64.StdEncoding.EncodeToString(pub)}
+	dir := t.TempDir()
+	rs := &releaseServer{priv: priv, target: filepath.Join(dir, "tally")}
+	if err := os.WriteFile(rs.target, []byte("old binary"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	updateTarget = func() (string, error) { return rs.target, nil }
+	targetBlocker = func(string) string { return "" }
+	t.Cleanup(func() {
+		release.PublicKeys = oldKeys
+		updateTarget, targetBlocker = executable, defaultTargetBlocker
+	})
+	rs.publish(t, version, "binary "+version)
 	rs.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		rs.mu.Lock()
+		defer rs.mu.Unlock()
 		switch r.URL.Path {
-		case "/downloads/version.txt":
-			io.WriteString(w, rs.version.Load().(string)+"\n")
-		case "/install.sh":
-			rs.installed.Add(1)
-			io.WriteString(w, "#!/bin/sh\nprintf '%s %s' \"$TALLY_SKIP_SERVICE\" \"$TALLY_INSTALL_DIR\" > '"+rs.marker+"'\n")
+		case "/downloads/release.txt":
+			w.Write(rs.manifest)
+		case "/downloads/release.txt.sig":
+			w.Write(rs.sig)
+		case fmt.Sprintf("/downloads/tally_%s_%s.tar.gz", goruntime.GOOS, goruntime.GOARCH):
+			rs.downloads.Add(1)
+			w.Write(rs.tarball)
 		default:
 			http.NotFound(w, r)
 		}
 	}))
 	t.Cleanup(rs.Close)
 	return rs
+}
+
+// publish signs a release whose binary is body; the served tarball carries served
+// (normally the same bytes).
+func (rs *releaseServer) publish(t *testing.T, version, body string) {
+	rs.publishServed(t, version, body, body)
+}
+
+func (rs *releaseServer) publishServed(t *testing.T, version, signed, served string) {
+	t.Helper()
+	sum := sha256.Sum256([]byte(signed))
+	m, err := release.Format(version, map[string]string{goruntime.GOOS + "_" + goruntime.GOARCH: hex.EncodeToString(sum[:])})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var tb bytes.Buffer
+	gz := gzip.NewWriter(&tb)
+	tw := tar.NewWriter(gz)
+	_ = tw.WriteHeader(&tar.Header{Name: "THIRD_PARTY_NOTICES.txt", Mode: 0o644, Size: 2, Typeflag: tar.TypeReg})
+	_, _ = tw.Write([]byte("hi"))
+	_ = tw.WriteHeader(&tar.Header{Name: "tally", Mode: 0o755, Size: int64(len(served)), Typeflag: tar.TypeReg})
+	_, _ = tw.Write([]byte(served))
+	tw.Close()
+	gz.Close()
+	rs.mu.Lock()
+	rs.manifest, rs.sig, rs.tarball = m, []byte(release.Sign(rs.priv, m)), tb.Bytes()
+	rs.mu.Unlock()
+}
+
+func (rs *releaseServer) installed(t *testing.T) string {
+	t.Helper()
+	b, err := os.ReadFile(rs.target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
 }
 
 func isolate(t *testing.T) *state.Store {
@@ -65,24 +136,67 @@ func TestUpdateCheckAndUpToDate(t *testing.T) {
 	t.Setenv("TALLY_SERVER", rs.URL)
 
 	out, _, code := run(t, "", "update")
-	if code != 0 || !strings.Contains(out, "already up to date") || rs.installed.Load() != 0 {
-		t.Fatalf("same version must not reinstall: code=%d out=%q installs=%d", code, out, rs.installed.Load())
+	if code != 0 || !strings.Contains(out, "already up to date") || rs.downloads.Load() != 0 {
+		t.Fatalf("same version must not reinstall: code=%d out=%q downloads=%d", code, out, rs.downloads.Load())
 	}
-	rs.version.Store("0.1.7")
+	rs.publish(t, "0.1.7", "binary 0.1.7")
 	out, _, _ = run(t, "", "update", "--check")
-	if !strings.Contains(out, "update available: 0.1.0 → 0.1.7") || rs.installed.Load() != 0 {
+	if !strings.Contains(out, "update available: 0.1.0 → 0.1.7") || rs.downloads.Load() != 0 {
 		t.Fatalf("--check: %q", out)
 	}
-	if _, errOut, code := run(t, "", "update"); code != 0 || rs.installed.Load() != 1 {
-		t.Fatalf("newer version should install: %d %s", code, errOut)
+	if out, errOut, code := run(t, "", "update"); code != 0 || rs.installed(t) != "binary 0.1.7" {
+		t.Fatalf("newer version should install: %d %s %s", code, out, errOut)
 	}
-	// The installer is told not to touch the service; update restarts it itself.
-	if got, _ := os.ReadFile(rs.marker); !strings.HasPrefix(string(got), "1 ") {
-		t.Fatalf("installer env = %q, want TALLY_SKIP_SERVICE=1", got)
-	}
-	rs.version.Store("0.1.0")
-	if _, _, code := run(t, "", "update", "--force"); code != 0 || rs.installed.Load() != 2 {
+	rs.publish(t, "0.1.0", "binary 0.1.0")
+	if _, _, code := run(t, "", "update", "--force"); code != 0 || rs.installed(t) != "binary 0.1.0" {
 		t.Fatal("--force should reinstall")
+	}
+}
+
+// The updater must refuse anything that isn't exactly what the trusted key signed.
+func TestUpdateRejectsUnsignedOrTampered(t *testing.T) {
+	isolate(t)
+	rs := newReleaseServer(t, "0.1.0")
+	t.Setenv("TALLY_SERVER", rs.URL)
+
+	// Tarball swapped after signing (compromised origin): binary hash mismatch.
+	rs.publishServed(t, "0.2.0", "binary 0.2.0", "evil binary")
+	if _, errOut, code := run(t, "", "update"); code == 0 || !strings.Contains(errOut, "does not match the signed release") {
+		t.Fatalf("tampered binary installed: code=%d %s", code, errOut)
+	}
+	if got := rs.installed(t); got != "old binary" {
+		t.Fatalf("binary replaced: %q", got)
+	}
+	entries, _ := os.ReadDir(filepath.Dir(rs.target))
+	if len(entries) != 1 {
+		t.Fatalf("temp files left behind: %v", entries)
+	}
+
+	// Manifest re-signed by someone else's key.
+	_, other, _ := ed25519.GenerateKey(rand.Reader)
+	rs.publish(t, "0.2.0", "binary 0.2.0")
+	rs.mu.Lock()
+	rs.sig = []byte(release.Sign(other, rs.manifest))
+	rs.mu.Unlock()
+	if _, errOut, code := run(t, "", "update"); code == 0 || !strings.Contains(errOut, "signature") {
+		t.Fatalf("foreign signature accepted: code=%d %s", code, errOut)
+	}
+	// Manifest edited after signing.
+	rs.publish(t, "0.2.0", "binary 0.2.0")
+	rs.mu.Lock()
+	rs.manifest = bytes.Replace(rs.manifest, []byte("0.2.0"), []byte("0.9.0"), 1)
+	rs.mu.Unlock()
+	if _, _, code := run(t, "", "update", "--check"); code == 0 {
+		t.Fatal("edited manifest accepted")
+	}
+	if got := rs.installed(t); got != "old binary" {
+		t.Fatalf("binary replaced: %q", got)
+	}
+
+	// Plain http to a non-loopback server is refused before any request.
+	t.Setenv("TALLY_SERVER", "http://example.com")
+	if _, errOut, code := run(t, "", "update", "--check"); code == 0 || !strings.Contains(errOut, "plain http") {
+		t.Fatalf("http server accepted: %s", errOut)
 	}
 }
 
@@ -102,7 +216,7 @@ func TestAutoUpdate(t *testing.T) {
 	reset := func() { _ = os.Remove(st.Path(updateStateFile)) }
 
 	// Newer release: installs and asks the daemon to restart.
-	if !maybeAutoUpdate(ctx, b, cfg, st, logger) || rs.installed.Load() != 1 {
+	if !maybeAutoUpdate(ctx, b, cfg, st, logger) || rs.installed(t) != "binary 0.2.0" {
 		t.Fatal("expected an update")
 	}
 	u := loadUpdateState(st)
@@ -110,12 +224,12 @@ func TestAutoUpdate(t *testing.T) {
 		t.Fatalf("state after update: %+v", u)
 	}
 	// Not due again for a day, even across restarts.
-	if maybeAutoUpdate(ctx, b, cfg, st, logger) || rs.installed.Load() != 1 {
+	if maybeAutoUpdate(ctx, b, cfg, st, logger) || rs.downloads.Load() != 1 {
 		t.Fatal("checked again before 24h")
 	}
 
-	// Installer "succeeds" but the binary didn't change: no restart, and the same
-	// release is not retried for a day (no install loop).
+	// Install "succeeds" but the binary reports the old version: no restart, and the
+	// same release is not retried for a day (no install loop).
 	reset()
 	onDisk = "0.1.0"
 	if maybeAutoUpdate(ctx, b, cfg, st, logger) {
@@ -127,33 +241,46 @@ func TestAutoUpdate(t *testing.T) {
 	}
 	u.NextCheck = time.Time{}
 	_ = st.WriteJSON(updateStateFile, u)
-	n := rs.installed.Load()
-	if maybeAutoUpdate(ctx, b, cfg, st, logger) || rs.installed.Load() != n {
+	n := rs.downloads.Load()
+	if maybeAutoUpdate(ctx, b, cfg, st, logger) || rs.downloads.Load() != n {
 		t.Fatal("failed release retried within a day")
 	}
 
+	// A tampered tarball is never installed by the daemon either.
+	reset()
+	onDisk = "0.3.0"
+	_ = os.WriteFile(rs.target, []byte("old binary"), 0o755)
+	rs.publishServed(t, "0.3.0", "binary 0.3.0", "evil binary")
+	if maybeAutoUpdate(ctx, b, cfg, st, logger) || rs.installed(t) != "old binary" {
+		t.Fatal("daemon installed a tampered binary")
+	}
+	if u = loadUpdateState(st); !strings.Contains(u.LastError, "does not match") {
+		t.Fatalf("tamper not recorded: %+v", u)
+	}
+	n = rs.downloads.Load()
+
 	// Up to date: nothing to do.
 	reset()
-	if maybeAutoUpdate(ctx, Build{Version: "0.2.0", DefaultServer: rs.URL}, cfg, st, logger) || rs.installed.Load() != n {
+	if maybeAutoUpdate(ctx, Build{Version: "0.3.0", DefaultServer: rs.URL}, cfg, st, logger) || rs.downloads.Load() != n {
 		t.Fatal("updated although already current")
 	}
 
 	// Dev builds / unwritable installs / opt-out never self-update.
 	reset()
 	blocker = "development build (dev)"
-	if maybeAutoUpdate(ctx, b, cfg, st, logger) || rs.installed.Load() != n {
+	if maybeAutoUpdate(ctx, b, cfg, st, logger) || rs.downloads.Load() != n {
 		t.Fatal("blocked build updated")
 	}
 	blocker = ""
 	reset()
 	t.Setenv("TALLY_AUTO_UPDATE", "off")
-	if maybeAutoUpdate(ctx, b, cfg, st, logger) || rs.installed.Load() != n {
+	if maybeAutoUpdate(ctx, b, cfg, st, logger) || rs.downloads.Load() != n {
 		t.Fatal("TALLY_AUTO_UPDATE=off ignored")
 	}
 	t.Setenv("TALLY_AUTO_UPDATE", "")
 	off := false
 	cfg.AutoUpdate = &off
-	if maybeAutoUpdate(ctx, b, cfg, st, logger) || rs.installed.Load() != n {
+	if maybeAutoUpdate(ctx, b, cfg, st, logger) || rs.downloads.Load() != n {
 		t.Fatal("auto_update=false ignored")
 	}
 	cfg.AutoUpdate = nil

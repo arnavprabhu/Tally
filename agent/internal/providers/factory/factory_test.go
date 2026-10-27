@@ -32,7 +32,7 @@ func TestSessions(t *testing.T) {
 	}
 	e := res.Events[0]
 	if e.Project != "proj" || e.Model != "claude-opus-4-1" || e.Tokens.Output != 300 || e.Tokens.Reasoning != 100 ||
-		e.Tokens.CacheRead != 9000 || e.DedupeKey != "factory:abc" || e.Time.Hour() != 11 || e.Time.Minute() != 30 {
+		e.Tokens.CacheRead != 9000 || e.DedupeKey != "factory:abc" || e.Time.Hour() != 11 || e.Time.Minute() != 0 {
 		t.Errorf("event %+v", e)
 	}
 }

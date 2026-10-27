@@ -15,6 +15,7 @@ import (
 	"github.com/arnavprabhu/tally/agent/internal/core"
 	"github.com/arnavprabhu/tally/agent/internal/pricing"
 	"github.com/arnavprabhu/tally/agent/internal/providers/apikit"
+	"github.com/arnavprabhu/tally/agent/internal/providers/safehttp"
 )
 
 const id = "zai"
@@ -103,6 +104,12 @@ func fetch(ctx context.Context, env *core.Env, r *apikit.Result) error {
 	}
 	quotaURL := firstNonEmpty(apikit.Setting(env, "quota_endpoint", "Z_AI_QUOTA_ENDPOINT", "Z_AI_QUOTA_URL"), base+"/api/monitor/usage/quota/limit")
 	modelURL := firstNonEmpty(apikit.Setting(env, "model_usage_endpoint", "Z_AI_MODEL_USAGE_ENDPOINT"), base+"/api/monitor/usage/model-usage")
+	// Endpoint overrides receive the API key: only z.ai / bigmodel.cn hosts (or loopback).
+	for _, u := range []string{quotaURL, modelURL} {
+		if err := safehttp.CheckVendorURL(u, zaiDomains...); err != nil {
+			return fmt.Errorf("zai: %w", err)
+		}
+	}
 	if scope == "team" {
 		quotaURL = withQuery(quotaURL, "type", "2")
 	}
@@ -202,6 +209,9 @@ func fetch(ctx context.Context, env *core.Env, r *apikit.Result) error {
 			Success bool           `json:"success"`
 			Data    map[string]any `json:"data"`
 		}
+		if err := safehttp.CheckVendorURL(balanceURL, zaiDomains...); err != nil {
+			return fmt.Errorf("zai: %w", err)
+		}
 		if err := c.GetJSON(ctx, balanceURL, nil, &b); err == nil && b.Success {
 			v, ok := apikit.Num(b.Data["availableBalance"])
 			if !ok {
@@ -282,6 +292,9 @@ func displayPlan(p string) string {
 	}
 	return p
 }
+
+// zaiDomains are the vendor hosts an endpoint override may point at.
+var zaiDomains = []string{"z.ai", "bigmodel.cn"}
 
 func withQuery(raw, k, v string) string {
 	u, err := url.Parse(raw)

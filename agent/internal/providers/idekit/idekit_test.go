@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -137,5 +138,47 @@ func TestBuilder(t *testing.T) {
 	}
 	if r.Limits[0].AccountKey != core.AccountKey("id") {
 		t.Fatal("account key")
+	}
+}
+
+func TestDoErrorOmitsQuery(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	u := srv.URL
+	srv.Close() // connection refused
+	_, err := Do(context.Background(), &core.Env{}, Request{URL: u + "/api?user=secret-id"})
+	if err == nil {
+		t.Fatal("expected error")
+	}
+	if strings.Contains(err.Error(), "secret-id") {
+		t.Fatalf("error leaks query: %v", err)
+	}
+}
+
+func TestReadItemTableCacheInvalidates(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "state.vscdb")
+	db, err := sql.Open("sqlite", "file:"+p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec(`CREATE TABLE ItemTable (key TEXT UNIQUE ON CONFLICT REPLACE, value BLOB); INSERT INTO ItemTable VALUES ('k', 'one')`); err != nil {
+		t.Fatal(err)
+	}
+	if m, err := ReadItemTable(p, "k"); err != nil || m["k"] != "one" {
+		t.Fatalf("%v %v", m, err)
+	}
+	// Cached: returned copies must not alias the cache.
+	m, _ := ReadItemTable(p, "k")
+	m["k"] = "mutated"
+	if m2, _ := ReadItemTable(p, "k"); m2["k"] != "one" {
+		t.Fatalf("cache aliased: %v", m2)
+	}
+	if _, err := db.Exec(`INSERT INTO ItemTable VALUES ('k', 'a much longer second value')`); err != nil {
+		t.Fatal(err)
+	}
+	future := time.Now().Add(time.Minute)
+	_ = os.Chtimes(p, future, future)
+	if m, err := ReadItemTable(p, "k"); err != nil || m["k"] != "a much longer second value" {
+		t.Fatalf("stale cache: %v %v", m, err)
 	}
 }

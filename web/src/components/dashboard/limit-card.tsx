@@ -2,10 +2,11 @@ import { Meter } from "@/components/charts/meter";
 import { Countdown } from "@/components/countdown";
 import { fmtInt, fmtUsd, providerName } from "@/lib/data/format";
 import type { LimitItem } from "@/lib/data/limits";
+import { isBalanceShape } from "@/lib/limit-math";
 
-/** `used=null` + `limit` set means "balance left" (no known total). */
+/** `used=null` + `limit` set means "balance left" (no known total). Same rule as getLimits()/alerts. */
 export function isBalance(l: LimitItem): boolean {
-  return l.usedPercent == null && l.used == null && l.limit != null;
+  return isBalanceShape(l);
 }
 
 function money(l: LimitItem, n: number | null) {

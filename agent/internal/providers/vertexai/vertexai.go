@@ -22,6 +22,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"net/url"
 	"os"
@@ -34,6 +35,7 @@ import (
 
 	"github.com/arnavprabhu/tally/agent/internal/core"
 	"github.com/arnavprabhu/tally/agent/internal/pricing"
+	"github.com/arnavprabhu/tally/agent/internal/providers/safehttp"
 )
 
 const providerID = "vertexai"
@@ -281,8 +283,12 @@ func signJWT(a *adcFile, aud string, now time.Time) (string, error) {
 
 func (p *Provider) Collect(ctx context.Context, env *core.Env) (*core.Result, error) {
 	a, err := loadADC(env)
+	if errors.Is(err, fs.ErrNotExist) {
+		return &core.Result{}, nil // not configured: quiet skip (Detect normally filters this)
+	}
 	if err != nil {
-		return &core.Result{}, nil
+		// A broken credential must surface as an error, not a silent "success".
+		return &core.Result{}, fmt.Errorf("vertexai: application default credentials unusable: %w", err)
 	}
 	project := resolveProject(env, a)
 	if project == "" {
@@ -292,10 +298,7 @@ func (p *Provider) Collect(ctx context.Context, env *core.Env) (*core.Result, er
 	if now.IsZero() {
 		now = time.Now()
 	}
-	hc := env.HTTP
-	if hc == nil {
-		hc = &http.Client{Timeout: 10 * time.Second}
-	}
+	hc := safehttp.Client(env.HTTP) // never follow credentialed redirects off-host
 	label := opt(env, "label")
 	if label == "" {
 		label = "GCP " + project

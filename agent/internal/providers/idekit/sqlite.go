@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"unicode/utf16"
 
 	_ "modernc.org/sqlite" // pure-Go SQLite driver ("sqlite")
@@ -87,9 +88,62 @@ func copyFile(src, dst string) error {
 	return out.Close()
 }
 
+// itemCache memoizes ReadItemTable per (path, keys), invalidated when the size or
+// mtime of the db or its -wal changes. A WAL-mode state.vscdb (Windsurf's can be
+// hundreds of MB) is otherwise copied in full on every collect to read one key.
+var itemCache = struct {
+	sync.Mutex
+	m map[string]itemCacheEntry
+}{m: map[string]itemCacheEntry{}}
+
+type itemCacheEntry struct {
+	sig  string
+	vals map[string]string
+}
+
+// dbSignature fingerprints a SQLite db and its WAL by size and mtime.
+func dbSignature(path string) string {
+	var b strings.Builder
+	for _, p := range []string{path, path + "-wal"} {
+		if st, err := os.Stat(p); err == nil {
+			fmt.Fprintf(&b, "%d:%d;", st.Size(), st.ModTime().UnixNano())
+		} else {
+			b.WriteString("-;")
+		}
+	}
+	return b.String()
+}
+
+func copyVals(m map[string]string) map[string]string {
+	out := make(map[string]string, len(m))
+	for k, v := range m {
+		out[k] = v
+	}
+	return out
+}
+
 // ReadItemTable reads keys from a VS Code-style state.vscdb `ItemTable`.
-// Missing keys are omitted from the result.
+// Missing keys are omitted from the result. Results are cached while the db and
+// its WAL are unchanged.
 func ReadItemTable(path string, keys ...string) (map[string]string, error) {
+	ck := path + "\x00" + strings.Join(keys, "\x00")
+	sig := dbSignature(path)
+	itemCache.Lock()
+	ent, ok := itemCache.m[ck]
+	itemCache.Unlock()
+	if ok && ent.sig == sig {
+		return copyVals(ent.vals), nil
+	}
+	out, err := readItemTable(path, keys...)
+	if err == nil {
+		itemCache.Lock()
+		itemCache.m[ck] = itemCacheEntry{sig: sig, vals: copyVals(out)}
+		itemCache.Unlock()
+	}
+	return out, err
+}
+
+func readItemTable(path string, keys ...string) (map[string]string, error) {
 	db, cleanup, err := OpenSQLiteRO(path)
 	if err != nil {
 		return nil, err

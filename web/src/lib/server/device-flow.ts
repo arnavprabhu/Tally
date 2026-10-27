@@ -13,6 +13,8 @@ import {
 
 export const DEVICE_CODE_TTL_SECONDS = 15 * 60;
 export const DEVICE_POLL_INTERVAL_SECONDS = 3;
+/** Active (non-revoked) machines one account may have. */
+export const MAX_ACTIVE_DEVICES_PER_USER = 100;
 
 export type DeviceStartInput = {
   client_name?: string;
@@ -98,13 +100,21 @@ export type DeviceCodeInfo = {
   createdAt: Date;
 };
 
-/** For the /device page: what is this code (no secrets returned). */
-export async function lookupDeviceCode(userCodeInput: string): Promise<DeviceCodeInfo | null> {
+/**
+ * For the /device page: what is this code (no secrets returned). Pass
+ * `forUserId` to only match a code that this user approved or denied (used for
+ * the post-approval confirmation, so it can never describe someone else's code).
+ */
+export async function lookupDeviceCode(
+  userCodeInput: string,
+  opts: { forUserId?: string } = {},
+): Promise<DeviceCodeInfo | null> {
   const userCode = normalizeUserCode(userCodeInput);
   if (!userCode) return null;
+  const owner = opts.forUserId ? sql` AND user_id = ${opts.forUserId}` : sql``;
   const rows = await queryRows<Record<string, unknown>>(sql`
     SELECT user_code, status, (expires_at <= now()) AS expired, client_name, hostname, os, arch, agent_version, expires_at, created_at
-    FROM device_codes WHERE user_code = ${userCode}`);
+    FROM device_codes WHERE user_code = ${userCode}${owner}`);
   const r = rows[0];
   if (!r) return null;
   return {
@@ -123,9 +133,11 @@ export async function lookupDeviceCode(userCodeInput: string): Promise<DeviceCod
 
 export type ApproveResult =
   | { ok: true; deviceId: string; hostname: string; name: string }
-  | { ok: false; error: "invalid_code" | "not_found" | "expired" | "already_used" | "denied" };
+  | { ok: false; error: "invalid_code" | "not_found" | "expired" | "already_used" | "denied" | "too_many_devices" };
 
-async function whyNot(userCode: string): Promise<ApproveResult> {
+async function whyNot(
+  userCode: string,
+): Promise<{ ok: false; error: "not_found" | "denied" | "already_used" | "expired" }> {
   const info = await lookupDeviceCode(userCode);
   if (!info) return { ok: false, error: "not_found" };
   if (info.status === "denied") return { ok: false, error: "denied" };
@@ -143,6 +155,9 @@ async function whyNot(userCode: string): Promise<ApproveResult> {
 export async function approveDeviceCode(userId: string, userCodeInput: string): Promise<ApproveResult> {
   const userCode = normalizeUserCode(userCodeInput);
   if (!userCode) return { ok: false, error: "invalid_code" };
+  const active = await queryRows<{ n: number | string }>(sql`
+    SELECT count(*) AS n FROM devices WHERE user_id = ${userId} AND revoked_at IS NULL`);
+  if (Number(active[0]?.n ?? 0) >= MAX_ACTIVE_DEVICES_PER_USER) return { ok: false, error: "too_many_devices" };
   // Hash of a random value nobody keeps: no token can match it.
   const tokenHash = sha256Hex(`pending:${randomUrlToken(32)}`);
   const deviceId = randomUUID();
@@ -173,8 +188,7 @@ export async function denyDeviceCode(
     WHERE user_code = ${userCode} AND status = 'pending' AND expires_at > now()
     RETURNING user_code`);
   if (rows.length) return { ok: true };
-  const r = await whyNot(userCode);
-  return r.ok ? { ok: true } : r;
+  return whyNot(userCode);
 }
 
 /** Cron cleanup: drop codes that expired over an hour ago. */

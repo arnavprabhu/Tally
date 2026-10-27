@@ -109,3 +109,16 @@ func TestMask(t *testing.T) {
 		t.Fatalf("mask short %q", m)
 	}
 }
+
+func TestCheckServerURL(t *testing.T) {
+	for _, ok := range []string{"https://tally.example.com", "https://x.dev/sub", "http://localhost:3000", "http://127.0.0.1:1", "http://[::1]:8080"} {
+		if err := CheckServerURL(ok); err != nil {
+			t.Errorf("%s rejected: %v", ok, err)
+		}
+	}
+	for _, bad := range []string{"http://tally.example.com", "http://localhost.attacker.example", "http://127.0.0.1.nip.io", "ftp://x", "https://u:p@x", "https://x?y=1", "x.com", "", "javascript:alert(1)"} {
+		if err := CheckServerURL(bad); err == nil {
+			t.Errorf("%s accepted", bad)
+		}
+	}
+}

@@ -22,6 +22,7 @@ import (
 
 	"github.com/arnavprabhu/tally/agent/internal/core"
 	"github.com/arnavprabhu/tally/agent/internal/pricing"
+	"github.com/arnavprabhu/tally/agent/internal/providers/safehttp"
 )
 
 const providerID = "openai"
@@ -257,10 +258,7 @@ func (c *client) get(ctx context.Context, u string, v any) error {
 	}
 	req.Header.Set("Authorization", "Bearer "+c.key)
 	req.Header.Set("Accept", "application/json")
-	hc := c.http
-	if hc == nil {
-		hc = &http.Client{Timeout: 10 * time.Second}
-	}
+	hc := safehttp.Client(c.http) // never follow credentialed redirects off-host
 	resp, err := hc.Do(req)
 	if err != nil {
 		return err

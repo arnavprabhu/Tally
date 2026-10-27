@@ -11,5 +11,5 @@ export async function GET() {
   } catch (e) {
     console.error("[health] db check failed", e instanceof Error ? e.message : e);
   }
-  return Response.json({ ok: true, db: ok }, { headers: { "Cache-Control": "no-store" } });
+  return Response.json({ ok, db: ok }, { status: ok ? 200 : 503, headers: { "Cache-Control": "no-store" } });
 }

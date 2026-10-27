@@ -9,9 +9,11 @@ function script(server: string): string {
 #   curl -fsSL ${server}/install.sh | sh
 # Installs the binary, then the background service (launchd / systemd / cron), which
 # idles until \`tally login\` and keeps itself updated daily.
+# Interactive installs ask before installing the service. Updates are only taken from
+# releases signed with the maintainer's offline key (the agent verifies them itself).
 # Env overrides: TALLY_SERVER, TALLY_INSTALL_DIR, TALLY_DOWNLOAD_BASE, TALLY_VERSION,
-#   TALLY_SKIP_SERVICE=1 (binary only), TALLY_AUTO_UPDATE=0 (no daily self-update),
-#   TALLY_QUIET=1, TALLY_ALLOW_ROOT=1
+#   TALLY_SKIP_SERVICE=1 (binary only), TALLY_YES=1 (don't ask), TALLY_AUTO_UPDATE=0
+#   (no daily self-update), TALLY_QUIET=1, TALLY_ALLOW_ROOT=1
 set -eu
 
 DEFAULT_SERVER='${server}'
@@ -99,12 +101,11 @@ fi
 [ "$got" = "$want" ] || err "checksum mismatch for $asset (expected $want, got $got). Not installing."
 say "Verified sha256 $got"
 
-tar -xzf "$tmp/$asset" -C "$tmp" || err "could not extract $asset"
-bin="$tmp/tally"
-if [ ! -f "$bin" ]; then
-  bin="$(find "$tmp" -type f -name tally 2>/dev/null | head -n 1)"
-fi
-[ -n "$bin" ] && [ -f "$bin" ] || err "archive did not contain a tally binary"
+# Extract only the binary (never arbitrary paths from the archive).
+mkdir "$tmp/x"
+tar -xzf "$tmp/$asset" -C "$tmp/x" tally || err "could not extract the tally binary from $asset"
+bin="$tmp/x/tally"
+[ -f "$bin" ] && [ ! -L "$bin" ] || err "archive did not contain a tally binary"
 
 mkdir -p "$dir" || err "cannot create $dir"
 chmod 0755 "$bin"
@@ -135,13 +136,26 @@ esac
 # linked, then syncs every few minutes and updates itself daily. Re-running the
 # installer re-registers it on the new binary.
 service_ok=""
+want_service=1
 say ""
 if [ -n "\${CI:-}" ]; then
   say "CI detected: skipping the background service (run: $tally_cmd service install)"
-elif "$dir/tally" service install; then
-  service_ok=1
-else
-  warn "could not install the background service; tally is installed — start it later with: $tally_cmd service install"
+  want_service=""
+elif [ -z "\${TALLY_YES:-}" ] && [ -t 1 ] && (exec </dev/tty) 2>/dev/null; then
+  # Interactive install: ask before registering something that runs at every login.
+  printf 'Install the background service (syncs every few minutes, starts at login, updates itself daily)? [Y/n] '
+  read -r answer </dev/tty || answer=""
+  case "$answer" in
+    [nN]*) want_service=""; say "Skipped. Start it later with: $tally_cmd service install" ;;
+  esac
+fi
+if [ -n "$want_service" ]; then
+  if "$dir/tally" service install; then
+    service_ok=1
+    say "Remove it any time with: $tally_cmd service uninstall"
+  else
+    warn "could not install the background service; tally is installed — start it later with: $tally_cmd service install"
+  fi
 fi
 
 say ""
@@ -157,12 +171,23 @@ fi
 `;
 }
 
+// Only a bare scheme://host[:port] is ever embedded in the script.
+const SAFE_ORIGIN = /^https?:\/\/(\[[0-9a-fA-F:.]+\]|[A-Za-z0-9.-]+)(:\d{1,5})?$/;
+
 export async function GET(req: Request) {
-  const server = getAppUrl(req).replace(/'/g, "");
+  let server: string;
+  try {
+    server = getAppUrl(req);
+  } catch {
+    return new Response("installer unavailable: server URL is not configured\n", { status: 503 });
+  }
+  if (!SAFE_ORIGIN.test(server)) {
+    return new Response("installer unavailable: server URL is invalid\n", { status: 503 });
+  }
   return new Response(script(server), {
     headers: {
       "Content-Type": "text/x-shellscript; charset=utf-8",
-      "Cache-Control": "public, max-age=300",
+      "Cache-Control": "no-store",
       "X-Content-Type-Options": "nosniff",
     },
   });

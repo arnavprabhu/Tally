@@ -36,6 +36,11 @@ export function normalizeUserCode(input: string | null | undefined): string | nu
   return `${s.slice(0, 4)}-${s.slice(4)}`;
 }
 
+/** Device codes are `generateDeviceCode()`: 32 random bytes, base64url (43 chars). */
+export function looksLikeDeviceCode(c: string): boolean {
+  return /^[A-Za-z0-9_-]{43}$/.test(c);
+}
+
 export function looksLikeDeviceToken(t: string): boolean {
   return /^tly_[A-Za-z0-9_-]{43}$/.test(t);
 }

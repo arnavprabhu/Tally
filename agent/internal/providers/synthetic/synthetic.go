@@ -62,12 +62,10 @@ func isQuota(m map[string]any) bool {
 	return false
 }
 
-func normPct(v float64) float64 {
-	if v <= 1 {
-		return v * 100
-	}
-	return v
-}
+// normPct: Synthetic's percent fields are 0–100 (e.g. weeklyTokenLimit.percentRemaining
+// 98.06 alongside remainingCredits/maxCredits = 35.30/36). Don't rescale small values:
+// the old "v <= 1 → ×100" guess turned 1% into 100%.
+func normPct(v float64) float64 { return v }
 
 func parseQuota(m map[string]any, label string) *quota {
 	var pct float64

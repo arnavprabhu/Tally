@@ -4,13 +4,16 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
 	"github.com/arnavprabhu/tally/agent/internal/core"
+	"github.com/arnavprabhu/tally/agent/internal/providers/safehttp"
 )
 
 // RequestTimeout bounds every single HTTP call (SPEC: 10s per call).
@@ -65,11 +68,10 @@ func client(env *core.Env, noRedirect bool) *http.Client {
 		hc = &http.Client{Timeout: RequestTimeout}
 	}
 	if noRedirect {
-		c := *hc
-		c.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-		return &c
+		return safehttp.NoRedirect(hc)
 	}
-	return hc
+	// Request headers carry credentials: never follow a redirect off-host.
+	return safehttp.Client(hc)
 }
 
 func safeURL(u string) string {
@@ -120,6 +122,11 @@ func Do(ctx context.Context, env *core.Env, r Request) (*Response, error) {
 	}
 	resp, err := client(env, r.NoRedirect).Do(req)
 	if err != nil {
+		// Unwrap *url.Error: its message re-inserts the raw URL incl. query params.
+		var ue *url.Error
+		if errors.As(err, &ue) {
+			err = ue.Err
+		}
 		return nil, fmt.Errorf("request to %s failed: %w", safeURL(r.URL), err)
 	}
 	defer resp.Body.Close()

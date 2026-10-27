@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/arnavprabhu/tally/agent/internal/core"
+	"github.com/arnavprabhu/tally/agent/internal/providers/apikit"
 	"github.com/arnavprabhu/tally/agent/internal/providers/idekit"
 )
 
@@ -74,10 +75,10 @@ func collect(ctx context.Context, env *core.Env) (*core.Result, error) {
 	if err != nil {
 		return nil, idekit.Errf(id, "%v", err)
 	}
-	return parse(root)
+	return parse(root, key)
 }
 
-func parse(root map[string]any) (*core.Result, error) {
+func parse(root map[string]any, key string) (*core.Result, error) {
 	if errs := idekit.Arr(root["errors"]); len(errs) > 0 {
 		var msgs []string
 		for _, e := range errs {
@@ -92,7 +93,13 @@ func parse(root map[string]any) (*core.Result, error) {
 	if info == nil {
 		return nil, idekit.Errf(id, "missing requestLimitInfo")
 	}
-	b := idekit.NewBuilder(id).Account("", "", "", core.BillingUnknown, nil)
+	// The query returns no account identity; key the account by the (hashed) API key
+	// like apikit.SetKeyAccount so different keys don't merge into one row.
+	acct, label := "", ""
+	if k := strings.TrimSpace(key); k != "" {
+		acct, label = id+":key:"+k, "key "+apikit.MaskKey(k)
+	}
+	b := idekit.NewBuilder(id).Account(acct, label, "", core.BillingUnknown, nil)
 	used := idekit.NumOr(info["requestsUsedSinceLastRefresh"], 0)
 	limit := idekit.NumOr(info["requestLimit"], 0)
 	reset := idekit.TimeP(info["nextRefreshTime"])

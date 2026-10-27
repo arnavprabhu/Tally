@@ -34,6 +34,7 @@ import (
 
 	"github.com/arnavprabhu/tally/agent/internal/core"
 	"github.com/arnavprabhu/tally/agent/internal/pricing"
+	"github.com/arnavprabhu/tally/agent/internal/providers/safehttp"
 )
 
 const providerID = "bedrock"
@@ -234,10 +235,8 @@ func (p *Provider) Collect(ctx context.Context, env *core.Env) (*core.Result, er
 	if now.IsZero() {
 		now = time.Now()
 	}
-	hc := env.HTTP
-	if hc == nil {
-		hc = &http.Client{Timeout: 10 * time.Second}
-	}
+	// X-Amz-Security-Token is a custom header net/http would forward across hosts.
+	hc := safehttp.Client(env.HTTP)
 	api := &awsClient{http: hc, creds: c, now: func() time.Time { return time.Now() }}
 
 	p.mu.Lock()
@@ -267,7 +266,9 @@ func (p *Provider) Collect(ctx context.Context, env *core.Env) (*core.Result, er
 	}
 
 	if optBool(env, "cost_explorer", true) {
-		interval := time.Duration(optInt(env, "ce_interval_hours", 6)) * time.Hour
+		// Cost Explorer bills $0.01/request: never query it more than hourly, even
+		// with ce_interval_hours=0.
+		interval := time.Duration(max(optInt(env, "ce_interval_hours", 6), 1)) * time.Hour
 		if p.ceAt.IsZero() || now.Sub(p.ceAt) >= interval {
 			start := dayStart(env, now, 3, 90)
 			evs, err := api.costExplorer(ctx, start, dayFloor(now).AddDate(0, 0, 1), acctKey)

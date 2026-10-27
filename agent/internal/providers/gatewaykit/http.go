@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/arnavprabhu/tally/agent/internal/core"
+	"github.com/arnavprabhu/tally/agent/internal/providers/safehttp"
 )
 
 // RequestTimeout bounds every single HTTP call (SPEC: 10s per call).
@@ -39,7 +40,8 @@ func NewClient(env *core.Env, name string, headers map[string]string) *Client {
 	if headers == nil {
 		headers = map[string]string{}
 	}
-	return &Client{HTTP: hc, Name: name, Headers: headers}
+	// Headers carry credentials (x-api-key etc.): never follow a redirect off-host.
+	return &Client{HTTP: safehttp.Client(hc), Name: name, Headers: headers}
 }
 
 // Bearer is a convenience header map.

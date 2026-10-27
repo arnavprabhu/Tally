@@ -8,7 +8,9 @@ import { sendWeeklySummaries } from "@/lib/server/summary";
 
 function authorized(req: Request): boolean {
   const secret = process.env.CRON_SECRET;
-  if (!secret) return process.env.NODE_ENV !== "production";
+  // Without a secret, only local `next dev` is open. Vercel previews and
+  // production run with NODE_ENV=production and must have CRON_SECRET set.
+  if (!secret) return process.env.NODE_ENV === "development";
   const got = Buffer.from(req.headers.get("authorization") ?? "");
   const want = Buffer.from(`Bearer ${secret}`);
   return got.length === want.length && timingSafeEqual(got, want);

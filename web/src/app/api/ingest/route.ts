@@ -9,8 +9,11 @@ export async function POST(req: Request) {
   if (!a.ok) return a.response;
   const { device } = a;
 
+  // Per device, plus per user so many devices on one account can't multiply the budget.
   const rl = await rateLimit(`ingest:${device.id}`, 120, 60_000);
   if (!rl.ok) return rateLimitResponse(rl.retryAfter);
+  const rlUser = await rateLimit(`ingest-user:${device.userId}`, 240, 60_000);
+  if (!rlUser.ok) return rateLimitResponse(rlUser.retryAfter);
 
   let body: unknown;
   try {

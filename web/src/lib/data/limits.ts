@@ -1,6 +1,7 @@
 import { and, asc, eq, gte } from "drizzle-orm";
 import { db } from "@/db";
 import { limitHistory, limitSnapshots, providerAccounts } from "@/db/schema";
+import { limitUsedPercent } from "@/lib/limit-math";
 
 export type LimitItem = {
   id: string;
@@ -38,11 +39,10 @@ export function windowLabel(window: string, label: string): string {
   return map[window] ?? window.replace(/_/g, " ");
 }
 
-function pct(usedPercent: number | null, used: number | null, limit: number | null, unit: string) {
-  if (usedPercent != null) return usedPercent;
-  if (used != null && limit != null && limit > 0 && unit !== "credits") return (used / limit) * 100;
-  return null;
-}
+// Shape-based (see limit-math.ts): balances (used=null, limit=remaining) never get a percent,
+// windows with a known total do whatever their unit — the same rule as isBalance() and alerts.
+const pct = (usedPercent: number | null, used: number | null, limit: number | null) =>
+  limitUsedPercent({ usedPercent, used, limit });
 
 export async function getLimits(userId: string): Promise<LimitItem[]> {
   const rows = await db
@@ -74,7 +74,7 @@ export async function getLimits(userId: string): Promise<LimitItem[]> {
     hidden: hidden ?? false,
     window: s.window,
     label: windowLabel(s.window, s.label),
-    usedPercent: pct(s.usedPercent, s.used, s.limit, s.unit),
+    usedPercent: pct(s.usedPercent, s.used, s.limit),
     used: s.used,
     limit: s.limit,
     unit: s.unit,
@@ -118,7 +118,7 @@ export async function getLimitHistory(userId: string, days = 7): Promise<Map<str
   for (const r of rows) {
     // Percent windows → %, balances (used=null, limit=remaining) → remaining, credits → used.
     const v =
-      pct(r.usedPercent, r.used, r.limit, r.unit) ??
+      pct(r.usedPercent, r.used, r.limit) ??
       (r.used == null && r.limit != null ? r.limit : r.unit === "credits" ? r.used : null);
     if (v == null) continue;
     const k = limitKey(r.provider, r.accountKey, r.window);

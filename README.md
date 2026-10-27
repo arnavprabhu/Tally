@@ -104,7 +104,8 @@ tally update [--check] [--force]
 tally logout · tally version · tally licenses
 ```
 
-**Background service.** The installer sets it up for you:
+**Background service.** The installer sets it up for you (an interactive install asks
+first; `TALLY_YES=1` skips the question, `TALLY_SKIP_SERVICE=1` skips the service):
 
 - **macOS:** a launchd LaunchAgent.
 - **Linux:** a systemd user unit. Lingering is turned on when allowed, so it also runs at
@@ -113,10 +114,12 @@ tally logout · tally version · tally licenses
 - **Before login:** the service starts right away. It waits until you run `tally login`,
   then picks up the change within seconds. It also restarts on its own if it crashes.
 
-**Updates.** Once a day the daemon compares itself with the published release. If a newer
-one exists, it installs it with the checksum-verified installer and restarts in place. To
-turn this off, set `TALLY_AUTO_UPDATE=0` or put `"auto_update": false` in `config.json`.
-To update right away, run `tally update`.
+**Updates.** Once a day the daemon checks the published release manifest. It only accepts a
+manifest signed with the maintainer's offline release key (the public key is built into the
+agent), then downloads the new binary, checks its SHA-256 against the signed manifest and
+swaps it in place. No downloaded script is ever run, so a compromised server can't push code
+to installed agents. To turn updates off, set `TALLY_AUTO_UPDATE=0` or put
+`"auto_update": false` in `config.json`. To update right away, run `tally update`.
 
 **Installer options** (environment variables):
 
@@ -166,13 +169,20 @@ The agent uses semantic versioning. [`agent/VERSION`](agent/VERSION) is the sing
 of truth.
 
 - Enable the repo hooks once per clone with `git config core.hooksPath .githooks`. After
-  that, any commit that changes shipped agent code bumps the **patch** version.
+  that, any commit that changes shipped agent code bumps the **patch** version and signs
+  the release (`scripts/sign-release.sh`): it builds the staged agent for every platform
+  and signs the binaries' hashes into `agent/release/release.txt{,.sig}` with the key at
+  `~/.config/tally-release/signing.key`. That key never leaves the maintainer's machine —
+  back it up. `TALLY_NO_RELEASE=1 git commit …` commits agent code without releasing it.
 - Bump by hand for bigger releases: `scripts/bump-version.sh minor` or
   `scripts/bump-version.sh major`.
 - Every push to `main` deploys to Vercel. The build (`web/scripts/build-agent.sh`)
-  cross-compiles the agent for darwin and linux on amd64 and arm64. It publishes the
-  tarballs, `checksums.txt` and `version.txt` under `/downloads`.
-- Installed agents pick up the new version within a day.
+  reproducibly cross-compiles the agent for darwin and linux on amd64 and arm64 (pinned,
+  checksum-verified Go toolchain) and publishes the tarballs, `checksums.txt` and
+  `version.txt` under `/downloads`. It publishes `release.txt{,.sig}` only if its binaries
+  match the signed manifest byte for byte.
+- Installed agents pick up a signed release within a day; unsigned builds are never
+  pushed to them.
 
 ### Repo layout
 
@@ -181,8 +191,8 @@ agent/          Go agent: cmd/tally, internal/{cli,runtime,providers,service,upl
   docs/         per-provider integration notes
   VERSION       agent release version
 web/            Next.js app: src/app (pages + /api), src/db (Drizzle schema), drizzle/ (migrations)
-scripts/        repo tooling (version bump)
-.githooks/      pre-commit (agent version bump)
+scripts/        repo tooling (version bump, release signing)
+.githooks/      pre-commit (agent version bump + release signing)
 SPEC.md         shared contract between agent and web
 references/     read-only reference material (not deployed)
 ```
@@ -195,7 +205,10 @@ references/     read-only reference material (not deployed)
 - **Web hardening:** security headers on every response (including CSP
   `frame-ancestors 'none'`), shared Postgres-backed rate limits, and push endpoints
   restricted to known push services.
-- **Installs:** every install and update checks the tarball against `checksums.txt`.
+- **Installs:** the installer checks the tarball against `checksums.txt`.
+- **Updates:** agents only install releases signed with an offline ed25519 key, verified
+  against the public key compiled into the agent, and only talk to an https server
+  (plain http is allowed for localhost only).
 
 Please report vulnerabilities to security@example.com.
 

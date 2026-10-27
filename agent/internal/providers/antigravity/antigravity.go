@@ -45,8 +45,13 @@ var (
 		return idekit.RunCommand(ctx, 3*time.Second, bin, []string{"-nP", "-iTCP", "-sTCP:LISTEN", "-a", "-p", strconv.Itoa(pid)})
 	}
 	// localClient talks to 127.0.0.1 only; the language server uses a self-signed cert.
+	// The loopback port is trusted-by-discovery: it comes from lsof of the real
+	// language-server process (found via ps), never from config. Because TLS is not
+	// verified, redirects are never followed — a 3xx must not carry the CSRF token
+	// anywhere else.
 	localClient = &http.Client{
-		Timeout: 5 * time.Second,
+		Timeout:       5 * time.Second,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		Transport: &http.Transport{
 			TLSClientConfig: &tls.Config{InsecureSkipVerify: true}, //nolint:gosec // loopback only
 			Proxy:           nil,

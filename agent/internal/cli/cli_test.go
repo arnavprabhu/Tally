@@ -190,43 +190,55 @@ func TestUpdate(t *testing.T) {
 	t.Setenv("TALLY_INSTALL_DIR", "")
 	t.Setenv("HOME", t.TempDir()) // no background service to restart
 
-	// Unreachable server: must fail, not "succeed" by running an empty script.
+	// Unreachable server: must fail, not "succeed".
 	t.Setenv("TALLY_SERVER", "http://127.0.0.1:1")
-	if _, errOut, code := run(t, "", "update"); code == 0 || !strings.Contains(errOut, "download") {
+	if _, errOut, code := run(t, "", "update"); code == 0 || !strings.Contains(errOut, "could not check for updates") {
 		t.Fatalf("unreachable server: code=%d stderr=%q", code, errOut)
 	}
 
-	out := t.TempDir() + "/env.txt"
-	body := "#!/bin/sh\nprintf '%s' \"$TALLY_INSTALL_DIR\" > '" + out + "'\n"
-	notScript := false
+	// A server that only offers a legacy version.txt + install.sh (or anything
+	// unsigned) is never trusted: no script is fetched or run.
+	ran := t.TempDir() + "/ran"
+	var hits []string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if notScript {
-			io.WriteString(w, "<html>captive portal</html>")
-			return
+		hits = append(hits, r.URL.Path)
+		switch r.URL.Path {
+		case "/downloads/version.txt":
+			io.WriteString(w, "9.9.9\n")
+		case "/install.sh":
+			io.WriteString(w, "#!/bin/sh\ntouch '"+ran+"'\n")
+		default:
+			http.NotFound(w, r)
 		}
-		io.WriteString(w, body)
 	}))
 	defer srv.Close()
 	t.Setenv("TALLY_SERVER", srv.URL)
+	if _, errOut, code := run(t, "", "update", "--force"); code == 0 || !strings.Contains(errOut, "release.txt") {
+		t.Fatalf("unsigned server accepted: code=%d stderr=%q", code, errOut)
+	}
+	if _, err := os.Stat(ran); err == nil {
+		t.Fatal("a downloaded script was executed")
+	}
+	for _, h := range hits {
+		if h == "/install.sh" {
+			t.Fatal("updater fetched install.sh")
+		}
+	}
+}
 
-	if _, errOut, code := run(t, "", "update"); code != 0 {
-		t.Fatalf("update failed: %d %s", code, errOut)
+func TestCheckVerificationURL(t *testing.T) {
+	srv := "https://tally.example.com"
+	if same, err := checkVerificationURL(srv+"/device?code=ABCD-EFGH", srv); err != nil || !same {
+		t.Fatal(same, err)
 	}
-	got, _ := os.ReadFile(out)
-	if want := installDir(); want == "" || string(got) != want {
-		t.Fatalf("installer TALLY_INSTALL_DIR = %q, want the running binary's dir %q", got, want)
+	// Another https host (e.g. the canonical domain behind an alias): shown, not auto-opened.
+	if same, err := checkVerificationURL("https://canonical.example/device", srv); err != nil || same {
+		t.Fatal(same, err)
 	}
-	// An explicit TALLY_INSTALL_DIR wins.
-	t.Setenv("TALLY_INSTALL_DIR", "/opt/custom")
-	if _, _, code := run(t, "", "update"); code != 0 {
-		t.Fatal("update with TALLY_INSTALL_DIR failed")
-	}
-	if got, _ := os.ReadFile(out); string(got) != "/opt/custom" {
-		t.Fatalf("explicit dir overridden: %q", got)
-	}
-	// A non-script response is rejected before anything runs.
-	notScript = true
-	if _, errOut, code := run(t, "", "update"); code == 0 || !strings.Contains(errOut, "installer script") {
-		t.Fatalf("non-script accepted: code=%d stderr=%q", code, errOut)
+	for _, bad := range []string{"http://tally.example.com/device", "file:///etc/passwd",
+		"x-apple.systempreferences:com.apple", "https://tally.example.com@evil.example/", "smb://tally.example.com/share", "javascript:alert(1)"} {
+		if _, err := checkVerificationURL(bad, srv); err == nil {
+			t.Errorf("accepted %q", bad)
+		}
 	}
 }

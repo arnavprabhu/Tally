@@ -7,8 +7,10 @@ import (
 	"context"
 	"math"
 	"net/url"
+	"strings"
 
 	"github.com/arnavprabhu/tally/agent/internal/core"
+	"github.com/arnavprabhu/tally/agent/internal/providers/apikit"
 	"github.com/arnavprabhu/tally/agent/internal/providers/idekit"
 )
 
@@ -47,7 +49,7 @@ func collect(ctx context.Context, env *core.Env) (*core.Result, error) {
 	if err := idekit.JSON(ctx, env, idekit.Request{URL: apiBase + "/rate-limits" + q, Header: h}, &rate); err != nil {
 		return nil, idekit.Errf(id, "%v", err)
 	}
-	return parse(billing, rate)
+	return parse(billing, rate, key)
 }
 
 func reset(v any) any {
@@ -57,8 +59,14 @@ func reset(v any) any {
 	return nil
 }
 
-func parse(billing, rate map[string]any) (*core.Result, error) {
-	b := idekit.NewBuilder(id).Account("", "", "", core.BillingUnknown, nil)
+func parse(billing, rate map[string]any, key string) (*core.Result, error) {
+	// The API reports no account identity; key the account by the (hashed) API key
+	// like apikit.SetKeyAccount so different keys don't merge into one row.
+	acct, label := "", ""
+	if k := strings.TrimSpace(key); k != "" {
+		acct, label = id+":key:"+k, "key "+apikit.MaskKey(k)
+	}
+	b := idekit.NewBuilder(id).Account(acct, label, "", core.BillingUnknown, nil)
 	data := idekit.Obj(billing["data"])
 	switch idekit.Str(billing["billingType"]) {
 	case "token":

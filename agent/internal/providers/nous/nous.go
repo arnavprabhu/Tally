@@ -15,6 +15,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -157,7 +158,8 @@ func trusted(origin string) bool {
 }
 
 func portalFor(env *core.Env, stored string) string {
-	if p := normalizePortal(apikit.Setting(env, "portal_url", "NOUS_PORTAL_BASE_URL", "HERMES_PORTAL_BASE_URL")); p != "" {
+	// The override receives the bearer token too, so it gets the same host allowlist.
+	if p := normalizePortal(apikit.Setting(env, "portal_url", "NOUS_PORTAL_BASE_URL", "HERMES_PORTAL_BASE_URL")); p != "" && trusted(p) {
 		return p
 	}
 	if p := normalizePortal(stored); p != "" && trusted(p) {
@@ -254,6 +256,23 @@ func expired(c *credential, now time.Time) bool {
 	return c.expiresAt != nil && c.expiresAt.Sub(now) <= expirySkew
 }
 
+// readSmall reads path, refusing files larger than limit without loading them.
+func readSmall(path string, limit int64) ([]byte, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	data, err := io.ReadAll(io.LimitReader(f, limit+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(data)) > limit {
+		return nil, fmt.Errorf("%s: file too large", filepath.Base(path))
+	}
+	return data, nil
+}
+
 func resolve(env *core.Env, now time.Time) (*credential, error) {
 	if k := apikit.Key(env); k != "" {
 		c := &credential{token: k, portal: portalFor(env, ""), expiresAt: jwtExpiry(k)}
@@ -265,8 +284,8 @@ func resolve(env *core.Env, now time.Time) (*credential, error) {
 	sawExpired := false
 	var best *credential
 	for _, p := range authFiles(env) {
-		data, err := os.ReadFile(p)
-		if err != nil || len(data) > 1<<20 {
+		data, err := readSmall(p, 1<<20)
+		if err != nil {
 			continue
 		}
 		// Within a file the first unexpired candidate wins (primary, then pool ranking).

@@ -5,15 +5,10 @@ import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { enabledSocialProviders } from "@/lib/auth";
 import { SiteHeader } from "@/components/site-chrome";
+import { safeNext } from "@/lib/safe-next";
 import { LoginForm } from "./login-form";
 
 export const metadata: Metadata = { title: "Sign in" };
-
-function safeNext(v: string | string[] | undefined): string {
-  const s = Array.isArray(v) ? v[0] : v;
-  if (!s || !s.startsWith("/") || s.startsWith("//") || s.startsWith("/\\")) return "/dashboard";
-  return s;
-}
 
 async function LoginInner({ searchParams }: { searchParams: PageProps<"/login">["searchParams"] }) {
   const sp = await searchParams;

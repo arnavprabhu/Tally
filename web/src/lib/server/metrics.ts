@@ -307,9 +307,7 @@ export async function getDailySpend(userId: string, opts: SpendOptions): Promise
   }));
 }
 
-/** Per provider account totals, sorted by real spend desc. */
-export async function getSpendByAccount(userId: string, opts: SpendOptions): Promise<AccountSpend[]> {
-  const c = await compute(userId, opts);
+function accountsFrom(c: Computed): AccountSpend[] {
   const out: AccountSpend[] = [];
   for (const [k, days] of c.cells) {
     const t = emptyTotals();
@@ -327,6 +325,38 @@ export async function getSpendByAccount(userId: string, opts: SpendOptions): Pro
     });
   }
   return out.sort((x, y) => y.realUsd - x.realUsd || y.apiEquivUsd - x.apiEquivUsd);
+}
+
+/** Per provider account totals, sorted by real spend desc. */
+export async function getSpendByAccount(userId: string, opts: SpendOptions): Promise<AccountSpend[]> {
+  return accountsFrom(await compute(userId, opts));
+}
+
+/**
+ * getSpendByAccount plus each provider's per-day totals, from a single compute() (one pass
+ * over usage + accounts). `dailyByProvider.get(p)` equals getDailySpend(scope: provider p)
+ * minus its zero-filled days: scoping by provider only filters whole accounts, and an
+ * account's cells don't depend on other accounts (device scope is the exception and isn't used).
+ */
+export async function getSpendByAccountWithDaily(
+  userId: string,
+  opts: SpendOptions,
+): Promise<{ accounts: AccountSpend[]; dailyByProvider: Map<string, Map<string, SpendTotals>> }> {
+  const c = await compute(userId, opts);
+  const sums = new Map<string, Map<string, SpendTotals>>();
+  for (const [k, days] of c.cells) {
+    const p = c.meta.get(k)!.provider;
+    let m = sums.get(p);
+    if (!m) sums.set(p, (m = new Map()));
+    for (const [d, v] of days) {
+      const t = m.get(d) ?? emptyTotals();
+      add(t, v);
+      m.set(d, t);
+    }
+  }
+  const dailyByProvider = new Map<string, Map<string, SpendTotals>>();
+  for (const [p, m] of sums) dailyByProvider.set(p, new Map([...m].map(([d, t]) => [d, round(t)])));
+  return { accounts: accountsFrom(c), dailyByProvider };
 }
 
 /** Per provider totals (sum of accounts). */

@@ -44,20 +44,39 @@ export function localParts(date: Date, tz: string): LocalParts {
   };
 }
 
+const DAY_MS = 86_400_000;
+
 function offsetMs(date: Date, tz: string): number {
   const p = localParts(date, tz);
   const asUtc = Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second);
   return asUtc - Math.floor(date.getTime() / 1000) * 1000;
 }
 
-/** UTC instant for a wall-clock time in `tz`. Month/day may overflow (Date.UTC semantics). */
+/**
+ * UTC instant for a wall-clock time in `tz`. Month/day may overflow (Date.UTC semantics).
+ *
+ * DST handling (same as Temporal's "compatible" disambiguation):
+ *  - repeated wall time (fall back): the earlier instant;
+ *  - skipped wall time (spring forward, e.g. midnight in America/Santiago or America/Havana):
+ *    shifted forward by the gap, so a day whose 00:00 doesn't exist starts at the transition
+ *    (01:00 local) instead of an hour before it, in the previous day.
+ */
 export function zonedTimeToUtc(year: number, month: number, day: number, hour: number, tz: string): Date {
   const guess = Date.UTC(year, month - 1, day, hour);
-  const off1 = offsetMs(new Date(guess), tz);
-  let t = guess - off1;
-  const off2 = offsetMs(new Date(t), tz);
-  if (off2 !== off1) t = guess - off2;
-  return new Date(t);
+  // Every offset the zone could be at around this wall time (transitions are > 1 day apart).
+  const offsets = new Set([
+    offsetMs(new Date(guess - DAY_MS), tz),
+    offsetMs(new Date(guess), tz),
+    offsetMs(new Date(guess + DAY_MS), tz),
+  ]);
+  let valid: number | null = null;
+  let gap: number | null = null;
+  for (const off of offsets) {
+    const t = guess - off;
+    if (offsetMs(new Date(t), tz) === off) valid = valid === null ? t : Math.min(valid, t);
+    else gap = gap === null ? t : Math.max(gap, t);
+  }
+  return new Date(valid ?? gap ?? guess);
 }
 
 const pad = (n: number) => String(n).padStart(2, "0");
@@ -107,12 +126,18 @@ export function periodRange(period: Period, now: Date, tzIn: string): { start: D
   };
 }
 
-/** Local calendar days overlapping [from, to) in tz: [{key, start, end}]. Capped at 1000 days. */
+/**
+ * Upper bound for day series. Covers the longest range any caller allows (CSV export: 3 × 366
+ * days, plus partial first/last days) with headroom, while still bounding the loop.
+ */
+export const MAX_SERIES_DAYS = 1200;
+
+/** Local calendar days overlapping [from, to) in tz: [{key, start, end}]. Capped at MAX_SERIES_DAYS. */
 export function daysInRange(from: Date, to: Date, tzIn: string): { key: string; start: Date; end: Date }[] {
   const tz = safeTimeZone(tzIn);
   const out: { key: string; start: Date; end: Date }[] = [];
   const p = localParts(from, tz);
-  for (let i = 0; i < 1000; i++) {
+  for (let i = 0; i < MAX_SERIES_DAYS; i++) {
     const start = zonedTimeToUtc(p.year, p.month, p.day + i, 0, tz);
     if (start >= to) break;
     const end = zonedTimeToUtc(p.year, p.month, p.day + i + 1, 0, tz);

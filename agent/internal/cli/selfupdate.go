@@ -1,13 +1,18 @@
 package cli
 
-// Self-update. Releases publish <server>/downloads/version.txt next to the tarballs and
-// checksums; `tally update` and the daemon's daily check compare it with this build's
-// version and, when newer, run the server's install.sh (which verifies the tarball's
-// sha256) against the directory this binary lives in.
+// Self-update. Releases publish a signed manifest (<server>/downloads/release.txt +
+// release.txt.sig, see internal/release) next to the tarballs. `tally update` and the
+// daemon's daily check verify the manifest's signature against the key compiled into
+// this binary, then download this platform's tarball, check the extracted binary's
+// sha256 against the manifest and swap it in place. No downloaded script is ever run,
+// and nothing the server says is trusted unless it is signed.
 
 import (
+	"archive/tar"
 	"bytes"
+	"compress/gzip"
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io"
@@ -18,19 +23,23 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	goruntime "runtime"
 	"strings"
 	"time"
 
 	"github.com/arnavprabhu/tally/agent/internal/config"
+	"github.com/arnavprabhu/tally/agent/internal/release"
 	"github.com/arnavprabhu/tally/agent/internal/runtime"
 	"github.com/arnavprabhu/tally/agent/internal/service"
 	"github.com/arnavprabhu/tally/agent/internal/state"
+	"github.com/arnavprabhu/tally/agent/internal/upload"
 )
 
 const (
 	updateEvery     = 24 * time.Hour
 	updateJitter    = time.Hour // spread a fleet's checks
 	updateStateFile = "update.json"
+	maxBinarySize   = 512 << 20
 )
 
 var releaseVersionRE = regexp.MustCompile(`^\d+\.\d+\.\d+$`)
@@ -54,52 +63,57 @@ func loadUpdateState(st *state.Store) updateState {
 	return u
 }
 
-func httpGet(ctx context.Context, url, ua string, limit int64) ([]byte, error) {
+var updateHTTP = &http.Client{CheckRedirect: upload.SameOriginRedirect}
+
+func httpOpen(ctx context.Context, url, ua string) (*http.Response, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return nil, err
 	}
 	req.Header.Set("User-Agent", ua)
 	req.Header.Set("Cache-Control", "no-cache")
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := updateHTTP.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode != http.StatusOK {
+		resp.Body.Close()
+		return nil, fmt.Errorf("%s returned HTTP %d", url, resp.StatusCode)
+	}
+	return resp, nil
+}
+
+func httpGet(ctx context.Context, url, ua string, limit int64) ([]byte, error) {
+	resp, err := httpOpen(ctx, url, ua)
 	if err != nil {
 		return nil, err
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("%s returned HTTP %d", url, resp.StatusCode)
-	}
 	return io.ReadAll(io.LimitReader(resp.Body, limit))
 }
 
-// latestVersion reads the published release version.
-func latestVersion(ctx context.Context, b Build, server string) (string, error) {
+// latestRelease downloads the release manifest and verifies its signature. Nothing
+// in it is used unless the signature checks out.
+func latestRelease(ctx context.Context, b Build, server string) (*release.Manifest, error) {
+	if err := config.CheckServerURL(server); err != nil {
+		return nil, err
+	}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	body, err := httpGet(ctx, server+"/downloads/version.txt", runtime.UserAgent(b.Version), 64)
-	if err != nil {
-		return "", err
-	}
-	v := strings.TrimSpace(string(body))
-	if !releaseVersionRE.MatchString(v) {
-		return "", fmt.Errorf("unexpected version %q from %s", v, server)
-	}
-	return v, nil
-}
-
-// fetchInstaller downloads install.sh and rejects anything that is not a shell script
-// (error pages, empty bodies, captive portals).
-func fetchInstaller(url string) ([]byte, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
-	defer cancel()
-	body, err := httpGet(ctx, url, "tally-updater", 1<<20)
+	ua := runtime.UserAgent(b.Version)
+	manifest, err := httpGet(ctx, server+"/downloads/release.txt", ua, 64<<10)
 	if err != nil {
 		return nil, err
 	}
-	if !bytes.HasPrefix(body, []byte("#!")) {
-		return nil, fmt.Errorf("%s did not return an installer script", url)
+	sig, err := httpGet(ctx, server+"/downloads/release.txt.sig", ua, 1<<10)
+	if err != nil {
+		return nil, err
 	}
-	return body, nil
+	m, err := release.Verify(manifest, sig)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", server, err)
+	}
+	return m, nil
 }
 
 // executable is the running binary with symlinks resolved.
@@ -114,19 +128,12 @@ func executable() (string, error) {
 	return exe, nil
 }
 
-// installDir is the directory of the running tally binary, or "" if unknown.
-func installDir() string {
-	exe, err := executable()
-	if err != nil {
-		return ""
-	}
-	return filepath.Dir(exe)
-}
-
 // Test seams.
 var (
 	selfUpdateBlocker = defaultSelfUpdateBlocker
 	installedVersion  = defaultInstalledVersion
+	updateTarget      = executable
+	targetBlocker     = defaultTargetBlocker
 )
 
 // defaultSelfUpdateBlocker explains why this binary must not replace itself ("" = ok).
@@ -134,10 +141,15 @@ func defaultSelfUpdateBlocker(b Build) string {
 	if b.Version == "" || b.Version == "dev" || !releaseVersionRE.MatchString(b.Version) {
 		return "development build (" + b.Version + ")"
 	}
-	exe, err := executable()
+	exe, err := updateTarget()
 	if err != nil {
 		return "cannot locate the running binary"
 	}
+	return targetBlocker(exe)
+}
+
+// defaultTargetBlocker explains why exe must not be replaced in place ("" = ok).
+func defaultTargetBlocker(exe string) string {
 	for _, managed := range []string{"/Cellar/", "/nix/store/", "go-build"} {
 		if strings.Contains(exe, managed) {
 			return "managed install (" + exe + ")"
@@ -146,7 +158,7 @@ func defaultSelfUpdateBlocker(b Build) string {
 	if strings.HasPrefix(exe, os.TempDir()) {
 		return "temporary binary (" + exe + ")"
 	}
-	// The installer swaps the file atomically inside its directory.
+	// The new binary is written next to the old one and renamed over it.
 	f, err := os.CreateTemp(filepath.Dir(exe), ".tally-write-test-*")
 	if err != nil {
 		return filepath.Dir(exe) + " is not writable"
@@ -156,50 +168,73 @@ func defaultSelfUpdateBlocker(b Build) string {
 	return ""
 }
 
-// runInstaller downloads and runs the server's install.sh against this binary's
-// directory. The installer never touches the service here; callers restart it.
-func runInstaller(ctx context.Context, server string, out, errOut io.Writer, quiet bool) error {
-	url := server + "/install.sh"
-	// Download first and check the result: with `curl … | sh` a failed download
-	// feeds sh an empty script, which "succeeds" without updating anything.
-	script, err := fetchInstaller(url)
-	if err != nil {
-		return fmt.Errorf("could not download the installer: %w", err)
-	}
-	f, err := os.CreateTemp("", "tally-install-*.sh")
+// installRelease downloads this platform's tarball, extracts the tally binary next to
+// exe, checks its sha256 against the signed manifest and atomically replaces exe.
+func installRelease(ctx context.Context, b Build, server string, m *release.Manifest, exe string) error {
+	want, err := m.Binary(goruntime.GOOS, goruntime.GOARCH)
 	if err != nil {
 		return err
 	}
-	defer os.Remove(f.Name())
-	if _, err := f.Write(script); err != nil {
+	if err := config.CheckServerURL(server); err != nil {
+		return err
+	}
+	url := fmt.Sprintf("%s/downloads/tally_%s_%s.tar.gz", server, goruntime.GOOS, goruntime.GOARCH)
+	resp, err := httpOpen(ctx, url, runtime.UserAgent(b.Version))
+	if err != nil {
+		return fmt.Errorf("could not download the release: %w", err)
+	}
+	defer resp.Body.Close()
+	gz, err := gzip.NewReader(io.LimitReader(resp.Body, maxBinarySize))
+	if err != nil {
+		return fmt.Errorf("%s is not a gzip archive: %w", url, err)
+	}
+	tr := tar.NewReader(gz)
+	for {
+		hdr, err := tr.Next()
+		if err == io.EOF {
+			return fmt.Errorf("%s does not contain a tally binary", url)
+		}
+		if err != nil {
+			return fmt.Errorf("reading %s: %w", url, err)
+		}
+		if hdr.Typeflag != tar.TypeReg || strings.TrimPrefix(hdr.Name, "./") != "tally" {
+			continue
+		}
+		if hdr.Size <= 0 || hdr.Size > maxBinarySize {
+			return fmt.Errorf("tally binary in %s has an implausible size (%d)", url, hdr.Size)
+		}
+		return replaceBinary(exe, io.LimitReader(tr, hdr.Size), want, m.Version)
+	}
+}
+
+func replaceBinary(exe string, r io.Reader, want []byte, version string) error {
+	f, err := os.CreateTemp(filepath.Dir(exe), ".tally-update-*")
+	if err != nil {
+		return err
+	}
+	tmp := f.Name()
+	defer os.Remove(tmp) // no-op after a successful rename
+	h := sha256.New()
+	if _, err := io.Copy(io.MultiWriter(f, h), r); err != nil {
+		f.Close()
+		return err
+	}
+	if err := f.Chmod(0o755); err != nil {
 		f.Close()
 		return err
 	}
 	if err := f.Close(); err != nil {
 		return err
 	}
-	cmd := exec.CommandContext(ctx, "sh", f.Name())
-	cmd.Env = append(os.Environ(), "TALLY_SKIP_SERVICE=1")
-	if quiet {
-		cmd.Env = append(cmd.Env, "TALLY_QUIET=1")
+	if got := h.Sum(nil); !bytes.Equal(got, want) {
+		return fmt.Errorf("downloaded binary does not match the signed release %s (sha256 %x, expected %x); not installing", version, got, want)
 	}
-	// Update this binary where it lives (a custom TALLY_INSTALL_DIR install, or the
-	// path the background service runs), not the installer's default ~/.local/bin.
-	if os.Getenv("TALLY_INSTALL_DIR") == "" {
-		if dir := installDir(); dir != "" {
-			cmd.Env = append(cmd.Env, "TALLY_INSTALL_DIR="+dir)
-		}
-	}
-	cmd.Stdout, cmd.Stderr = out, errOut
-	if err := cmd.Run(); err != nil {
-		return fmt.Errorf("installer failed: %w", err)
-	}
-	return nil
+	return os.Rename(tmp, exe)
 }
 
 // defaultInstalledVersion asks the binary on disk (possibly just replaced) for its version.
 func defaultInstalledVersion() string {
-	exe, err := executable()
+	exe, err := updateTarget()
 	if err != nil {
 		return ""
 	}
@@ -252,12 +287,12 @@ func cmdUpdate(b Build, args []string) error {
 	ctx, cancel := signalContext()
 	defer cancel()
 
-	latest, verr := latestVersion(ctx, b, server)
+	m, err := latestRelease(ctx, b, server)
+	if err != nil {
+		return fmt.Errorf("could not check for updates: %w", err)
+	}
+	latest := m.Version
 	switch {
-	case verr != nil && *check:
-		return fmt.Errorf("could not check for updates: %w", verr)
-	case verr != nil:
-		fmt.Fprintf(stderr, "could not read the latest version (%v); reinstalling anyway\n", verr)
 	case *check:
 		if versionLess(b.Version, latest) {
 			fmt.Fprintf(stdout, "update available: %s → %s (run `tally update`)\n", b.Version, latest)
@@ -268,12 +303,26 @@ func cmdUpdate(b Build, args []string) error {
 	case !*force && b.Version == latest:
 		fmt.Fprintf(stdout, "already up to date (%s). Use --force to reinstall.\n", b.Version)
 		return nil
+	case !*force && versionLess(latest, b.Version):
+		fmt.Fprintf(stdout, "this build (%s) is newer than the published release (%s); nothing to do.\n", b.Version, latest)
+		return nil
 	}
 
-	fmt.Fprintf(stdout, "downloading %s/install.sh\n", server)
-	if err := runInstaller(ctx, server, stdout, stderr, false); err != nil {
+	exe, err := updateTarget()
+	if err != nil {
+		return fmt.Errorf("cannot locate the running binary: %w", err)
+	}
+	if why := targetBlocker(exe); why != "" {
+		return fmt.Errorf("cannot update in place: %s — reinstall with %s/install.sh or your package manager", why, server)
+	}
+	fmt.Fprintf(stdout, "downloading tally %s for %s/%s from %s\n", latest, goruntime.GOOS, goruntime.GOARCH, server)
+	ictx, icancel := context.WithTimeout(ctx, 10*time.Minute)
+	err = installRelease(ictx, b, server, m, exe)
+	icancel()
+	if err != nil {
 		return err
 	}
+	fmt.Fprintf(stdout, "installed %s (tally %s, signature and sha256 verified)\n", exe, latest)
 	if st, err := openStore(); err == nil {
 		u := loadUpdateState(st)
 		u.LastCheck, u.Latest, u.FailedVersion, u.LastError = time.Now(), latest, "", ""
@@ -319,7 +368,7 @@ func maybeAutoUpdate(ctx context.Context, b Build, cfg *config.Config, st *state
 		return false
 	}
 	server := cfg.ServerURL(b.DefaultServer)
-	latest, err := latestVersion(ctx, b, server)
+	m, err := latestRelease(ctx, b, server)
 	if err != nil {
 		u.LastError = err.Error()
 		// Offline or server hiccup: try again in an hour rather than a day.
@@ -327,6 +376,7 @@ func maybeAutoUpdate(ctx context.Context, b Build, cfg *config.Config, st *state
 		logger.Printf("update check failed: %v", err)
 		return false
 	}
+	latest := m.Version
 	u.Latest, u.LastError = latest, ""
 	if !versionLess(b.Version, latest) {
 		return false
@@ -336,10 +386,12 @@ func maybeAutoUpdate(ctx context.Context, b Build, cfg *config.Config, st *state
 	}
 
 	logger.Printf("updating %s → %s", b.Version, latest)
-	var buf bytes.Buffer
-	ictx, cancel := context.WithTimeout(ctx, 10*time.Minute)
-	err = runInstaller(ictx, server, &buf, &buf, true)
-	cancel()
+	exe, err := updateTarget()
+	if err == nil {
+		ictx, cancel := context.WithTimeout(ctx, 10*time.Minute)
+		err = installRelease(ictx, b, server, m, exe)
+		cancel()
+	}
 	if err == nil {
 		if got := installedVersion(); got == "" || versionLess(got, latest) {
 			err = fmt.Errorf("installed binary reports version %q, expected %s", got, latest)
@@ -350,7 +402,7 @@ func maybeAutoUpdate(ctx context.Context, b Build, cfg *config.Config, st *state
 			return false
 		}
 		u.FailedVersion, u.FailedAt, u.LastError = latest, now, err.Error()
-		logger.Printf("update failed: %v\n%s", err, strings.TrimSpace(buf.String()))
+		logger.Printf("update failed: %v", err)
 		return false
 	}
 	u.FailedVersion, u.UpdatedFrom, u.UpdatedAt = "", b.Version, now

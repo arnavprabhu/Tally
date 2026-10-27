@@ -1,17 +1,31 @@
 #!/bin/sh
-# Auto-bump the agent's patch version when a commit changes shipped agent code, so
-# every agent release gets a new MAJOR.MINOR.PATCH and installed agents (which update
-# themselves daily by comparing versions) pick it up.
+# Agent releases. For a commit that changes shipped agent code this hook
+#   1. bumps the patch version (agent/VERSION), so every release is a new MAJOR.MINOR.PATCH;
+#   2. signs the release (scripts/sign-release.sh): builds the staged agent source for
+#      every platform and signs the binaries' hashes with the maintainer's offline key
+#      (~/.config/tally-release/signing.key), adding agent/release/release.txt{,.sig}.
+# Installed agents only update to a signed release, so a commit that is not signed
+# (no key on this machine, or TALLY_NO_RELEASE=1 git commit …) ships nothing to the
+# fleet; sign it later with `scripts/sign-release.sh --worktree` and commit the result.
 # Enable once per clone: git config core.hooksPath .githooks
 set -eu
 root=$(git rev-parse --show-toplevel)
 changed=$(git diff --cached --name-only --diff-filter=ACMRD -- agent \
-  | grep -v -e '^agent/VERSION$' -e '^agent/docs/' -e '_test\.go$' -e '\.md$' -e '/testdata/' || true)
+  | grep -v -e '^agent/VERSION$' -e '^agent/release/' -e '^agent/docs/' -e '_test\.go$' -e '\.md$' -e '/testdata/' || true)
 [ -n "$changed" ] || exit 0
 # Respect a version already bumped in this commit (manual minor/major bump).
-if ! git diff --cached --quiet -- agent/VERSION; then
+if git diff --cached --quiet -- agent/VERSION; then
+  sh "$root/scripts/bump-version.sh" patch >/dev/null
+  git add "$root/agent/VERSION"
+fi
+version=$(cat "$root/agent/VERSION")
+if [ -n "${TALLY_NO_RELEASE:-}" ]; then
+  echo "pre-commit: agent version -> $version (TALLY_NO_RELEASE set: not signed, agents won't update to it)"
   exit 0
 fi
-sh "$root/scripts/bump-version.sh" patch >/dev/null
-git add "$root/agent/VERSION"
-echo "pre-commit: agent version -> $(cat "$root/agent/VERSION")"
+if sh "$root/scripts/sign-release.sh"; then
+  git add "$root/agent/release/release.txt" "$root/agent/release/release.txt.sig"
+  echo "pre-commit: agent version -> $version (signed release)"
+else
+  echo "pre-commit: agent version -> $version — NOT signed (see above); installed agents won't update to it" >&2
+fi

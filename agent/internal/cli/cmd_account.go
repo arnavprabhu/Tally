@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	neturl "net/url"
 	"os"
 	"os/exec"
 	goruntime "runtime"
@@ -43,6 +44,25 @@ func openBrowser(url string) bool {
 	return cmd.Start() == nil
 }
 
+// checkVerificationURL vets the approval URL the server sent before it is printed or
+// handed to open / xdg-open: it must be a plain https page (http only for a loopback
+// dev server). sameHost reports whether it is on the server's own host; only then is
+// it opened automatically.
+func checkVerificationURL(raw, server string) (sameHost bool, err error) {
+	u, err := neturl.Parse(raw)
+	s, serr := neturl.Parse(server)
+	if err != nil || serr != nil || u.User != nil || u.Host == "" {
+		return false, fmt.Errorf("%s sent an invalid approval URL (%q)", server, raw)
+	}
+	switch {
+	case u.Scheme == "https":
+	case u.Scheme == "http" && config.IsLoopbackHost(u.Hostname()):
+	default:
+		return false, fmt.Errorf("%s sent an approval URL that is not https (%q)", server, raw)
+	}
+	return strings.EqualFold(u.Host, s.Host) && u.Scheme == s.Scheme, nil
+}
+
 func cmdLogin(b Build, args []string) error {
 	fs := newFlags("login")
 	server := fs.String("server", "", "server URL (default $TALLY_SERVER or "+b.DefaultServer+")")
@@ -58,6 +78,9 @@ func cmdLogin(b Build, args []string) error {
 	if srv == "" {
 		srv = cfg.ServerURL(b.DefaultServer)
 	}
+	if err := config.CheckServerURL(srv); err != nil {
+		return err
+	}
 	ctx, cancel := signalContext()
 	defer cancel()
 
@@ -71,8 +94,12 @@ func cmdLogin(b Build, args []string) error {
 	if url == "" {
 		url = ds.VerificationURI + "?code=" + ds.UserCode
 	}
+	sameHost, err := checkVerificationURL(url, srv)
+	if err != nil {
+		return err
+	}
 	fmt.Fprintf(stdout, "\n  code   %s\n  open   %s\n\n", ds.UserCode, url)
-	if !*noBrowser && openBrowser(url) {
+	if !*noBrowser && sameHost && openBrowser(url) {
 		fmt.Fprintln(stdout, "opened your browser — approve this device there.")
 	} else {
 		fmt.Fprintln(stdout, "open the URL above on any device and approve.")
@@ -134,13 +161,25 @@ func cmdLogout(b Build, args []string) error {
 		return err
 	}
 	had := cfg.Token != ""
+	revoked := false
+	if had {
+		// Revoke server-side first so a copied token dies with the logout.
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		c := upload.New(cfg.ServerURL(b.DefaultServer), cfg.Token, runtime.UserAgent(b.Version))
+		err := c.RevokeSelf(ctx)
+		cancel()
+		revoked = err == nil || errors.Is(err, upload.ErrUnauthorized) // already revoked
+	}
 	cfg.Token, cfg.DeviceID, cfg.UserEmail = "", "", ""
 	if err := cfg.Save(); err != nil {
 		return err
 	}
-	if had {
-		fmt.Fprintln(stdout, "logged out. revoke the device in the dashboard (machines) to invalidate the old token.")
-	} else {
+	switch {
+	case had && revoked:
+		fmt.Fprintln(stdout, "logged out. this device's token was revoked on the server.")
+	case had:
+		fmt.Fprintln(stdout, "logged out locally, but the server could not be reached to revoke the token — revoke this machine in the dashboard (machines).")
+	default:
 		fmt.Fprintln(stdout, "not logged in.")
 	}
 	if service.GetStatus(homeDir(), config.StateDir()).Installed {

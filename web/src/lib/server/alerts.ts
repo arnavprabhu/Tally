@@ -2,6 +2,8 @@
 import { sql } from "drizzle-orm";
 import { queryRows, num, numOrNull, toDate } from "./db-util";
 import { getSpend, type CostBasis, type SpendScope } from "./metrics";
+import { limitUsedPercent } from "@/lib/limit-math";
+import { limitResetKey } from "./alert-keys";
 import { notifyUser, type Notification } from "./notify";
 import { getUserSettings } from "./settings";
 import { periodRange, type Period, localDateKey } from "./time";
@@ -56,24 +58,64 @@ function thresholds(v: unknown): number[] {
 const usd = (n: number) => `$${n.toFixed(2)}`;
 const periodLabel: Record<Period, string> = { day: "today", week: "this week", month: "this month" };
 
-/** Insert alert_events for the given thresholds; returns those that were new (unique index dedupes). */
-async function recordEvents(
-  userId: string,
-  ruleId: string,
-  periodKey: string,
-  crossed: number[],
-  value: number,
-  message: (t: number) => string,
-): Promise<number[]> {
-  if (!crossed.length) return [];
-  const payload = crossed.map((t) => ({ threshold: t, message: message(t) }));
-  const rows = await queryRows<{ threshold: number }>(sql`
-    INSERT INTO alert_events (rule_id, user_id, period_key, threshold, value, message)
-    SELECT ${ruleId}::uuid, ${userId}, ${periodKey}, r.threshold, ${value}, r.message
-    FROM jsonb_to_recordset(${JSON.stringify(payload)}::jsonb) AS r(threshold int, message text)
-    ON CONFLICT (rule_id, period_key, threshold) DO NOTHING
-    RETURNING threshold`);
-  return rows.map((r) => Number(r.threshold)).sort((a, b) => a - b);
+type Candidate = { threshold: number; message: string };
+/** One (rule, period) whose thresholds were crossed; notified with its highest fresh threshold. */
+type Pending = {
+  ruleId: string;
+  periodKey: string;
+  value: number;
+  channels: string[];
+  crossed: Candidate[];
+  notification: (top: number) => Notification;
+};
+
+const INSERT_CHUNK = 500;
+
+/**
+ * Insert alert_events for every pending (rule, period, threshold) in one statement per
+ * INSERT_CHUNK rows (normally exactly one). The unique index dedupes; RETURNING gives the rows
+ * that were new, keyed `${ruleId}|${periodKey}|${threshold}`.
+ */
+async function recordEvents(userId: string, pending: Pending[]): Promise<Set<string>> {
+  const seen = new Set<string>();
+  const payload: { rule_id: string; period_key: string; threshold: number; value: number; message: string }[] = [];
+  for (const p of pending)
+    for (const c of p.crossed) {
+      const k = `${p.ruleId}|${p.periodKey}|${c.threshold}`;
+      if (seen.has(k)) continue;
+      seen.add(k);
+      payload.push({ rule_id: p.ruleId, period_key: p.periodKey, threshold: c.threshold, value: p.value, message: c.message });
+    }
+  const fresh = new Set<string>();
+  for (let i = 0; i < payload.length; i += INSERT_CHUNK) {
+    const rows = await queryRows<{ rule_id: string; period_key: string; threshold: number }>(sql`
+      INSERT INTO alert_events (rule_id, user_id, period_key, threshold, value, message)
+      SELECT r.rule_id, ${userId}, r.period_key, r.threshold, r.value, r.message
+      FROM jsonb_to_recordset(${JSON.stringify(payload.slice(i, i + INSERT_CHUNK))}::jsonb)
+        AS r(rule_id uuid, period_key text, threshold int, value numeric, message text)
+      ON CONFLICT (rule_id, period_key, threshold) DO NOTHING
+      RETURNING rule_id, period_key, threshold`);
+    for (const r of rows) fresh.add(`${r.rule_id}|${r.period_key}|${Number(r.threshold)}`);
+  }
+  return fresh;
+}
+
+/** Existing limit-alert keys of these rules whose window has not reset yet (for limitResetKey). */
+async function openLimitKeys(ruleIds: string[], now: Date): Promise<Map<string, string[]>> {
+  const out = new Map<string, string[]>();
+  if (!ruleIds.length) return out;
+  // ISO timestamps compare correctly as text; keep keys whose reset is at most a day old.
+  const since = new Date(now.getTime() - 86_400_000).toISOString();
+  const rows = await queryRows<{ rule_id: string; period_key: string }>(sql`
+    SELECT DISTINCT rule_id::text AS rule_id, period_key FROM alert_events
+    WHERE rule_id = ANY(${`{${ruleIds.join(",")}}`}::uuid[])
+      AND substring(period_key from '@([^@]*)$') >= ${since}`);
+  for (const r of rows) {
+    const a = out.get(r.rule_id) ?? [];
+    a.push(r.period_key);
+    out.set(r.rule_id, a);
+  }
+  return out;
 }
 
 export async function evaluateAlerts(userId: string, opts: { now?: Date } = {}): Promise<FiredAlert[]> {
@@ -90,16 +132,30 @@ export async function evaluateAlerts(userId: string, opts: { now?: Date } = {}):
   const user = users[0];
   if (!user) return [];
 
-  const fired: FiredAlert[] = [];
-  const notifications: { channels: string[]; n: Notification }[] = [];
+  const pending: Pending[] = [];
   const spendCache = new Map<string, Promise<number>>();
-  let snapshots: SnapshotRow[] | null = null;
+  const limitRuleIds = rules.filter((r) => r.kind === "limit").map((r) => String(r.id));
+  // Both only needed for limit rules; fetched once, in parallel. A failure skips limit rules only.
+  const [snapshots, openKeys] = limitRuleIds.length
+    ? await Promise.all([
+        queryRows<SnapshotRow>(sql`
+          SELECT s.provider, s.account_key, s.provider_account_id, s.device_id, s."window", s.label,
+                 s.used_percent, s.used, s."limit", s.resets_at, pa.label AS account_label, pa.hidden
+          FROM limit_snapshots s LEFT JOIN provider_accounts pa ON pa.id = s.provider_account_id
+          WHERE s.user_id = ${userId}`),
+        openLimitKeys(limitRuleIds, now),
+      ]).catch((e): [SnapshotRow[], Map<string, string[]>] => {
+        console.error("[alerts] loading limit snapshots failed", e instanceof Error ? e.message : e);
+        return [[], new Map()];
+      })
+    : [[] as SnapshotRow[], new Map<string, string[]>()];
 
   for (const rule of rules) {
     try {
       const ths = thresholds(rule.threshold_pct);
       const channels = pgArray(rule.channels);
       if (!ths.length) continue;
+      const ruleId = String(rule.id);
 
       if (rule.kind === "spend") {
         const amount = num(rule.amount_usd);
@@ -125,26 +181,19 @@ export async function evaluateAlerts(userId: string, opts: { now?: Date } = {}):
         const value = await p;
         const pct = (value / amount) * 100;
         const crossed = ths.filter((t) => pct >= t);
+        if (!crossed.length) continue;
         const name = rule.name || `${period === "day" ? "Daily" : period === "week" ? "Weekly" : "Monthly"} budget`;
         const msg = (t: number) =>
           `${name}: ${t}% reached — ${usd(value)} of ${usd(amount)} ${periodLabel[period]} (${basis === "real" ? "real spend" : "API-equivalent"})`;
-        const fresh = await recordEvents(userId, String(rule.id), range.key, crossed, value, msg);
-        for (const t of fresh) fired.push({ ruleId: String(rule.id), periodKey: range.key, threshold: t, value, message: msg(t) });
-        if (fresh.length) {
-          const top = fresh[fresh.length - 1]!;
-          notifications.push({
-            channels,
-            n: { title: `Tally: ${name} at ${top}%`, body: msg(top), url: "/dashboard/alerts", tag: `rule-${rule.id}` },
-          });
-        }
+        pending.push({
+          ruleId,
+          periodKey: range.key,
+          value,
+          channels,
+          crossed: crossed.map((t) => ({ threshold: t, message: msg(t) })),
+          notification: (top) => ({ title: `Tally: ${name} at ${top}%`, body: msg(top), url: "/dashboard/alerts", tag: `rule-${rule.id}` }),
+        });
       } else if (rule.kind === "limit") {
-        if (!snapshots) {
-          snapshots = await queryRows<SnapshotRow>(sql`
-            SELECT s.provider, s.account_key, s.provider_account_id, s.device_id, s."window", s.label,
-                   s.used_percent, s.used, s."limit", s.resets_at, pa.label AS account_label, pa.hidden
-            FROM limit_snapshots s LEFT JOIN provider_accounts pa ON pa.id = s.provider_account_id
-            WHERE s.user_id = ${userId}`);
-        }
         for (const s of snapshots) {
           if (s.hidden) continue;
           if (rule.window && s.window !== rule.window) continue;
@@ -157,42 +206,56 @@ export async function evaluateAlerts(userId: string, opts: { now?: Date } = {}):
           )
             continue;
           if (rule.scope === "device" && rule.scope_value && String(s.device_id) !== rule.scope_value) continue;
-          let pct = numOrNull(s.used_percent);
-          if (pct === null) {
-            const used = numOrNull(s.used);
-            const lim = numOrNull(s.limit);
-            if (used !== null && lim !== null && lim > 0) pct = (used / lim) * 100;
-          }
+          // Same rule as the Limits page: balances (used=null, limit=remaining) have no percent.
+          const pct = limitUsedPercent({ usedPercent: numOrNull(s.used_percent), used: numOrNull(s.used), limit: numOrNull(s.limit) });
           if (pct === null) continue;
+          const crossed = ths.filter((t) => pct >= t);
+          if (!crossed.length) continue;
           const resets = toDate(s.resets_at);
-          // Round reset time to the hour so jittery "resets in N s" sources don't re-fire.
-          const resetKey = resets
-            ? new Date(Math.round(resets.getTime() / 3600_000) * 3600_000).toISOString()
-            : localDateKey(now, settings.timezone);
-          const periodKey = `${s.provider}:${s.account_key}:${s.window}@${resetKey}`;
-          const crossed = ths.filter((t) => pct! >= t);
+          const periodKey = limitResetKey(
+            `${s.provider}:${s.account_key}:${s.window}`,
+            resets,
+            localDateKey(now, settings.timezone),
+            openKeys.get(ruleId) ?? [],
+          );
           const what = `${s.provider} ${s.label || s.window}${s.account_label ? ` (${s.account_label})` : ""}`;
           const msg = (t: number) =>
-            `${rule.name ? `${rule.name}: ` : ""}${what} is at ${pct!.toFixed(0)}% (≥ ${t}%)${resets ? ` — resets ${resets.toISOString().replace(".000Z", "Z")}` : ""}`;
-          const fresh = await recordEvents(userId, String(rule.id), periodKey, crossed, pct, msg);
-          for (const t of fresh) fired.push({ ruleId: String(rule.id), periodKey, threshold: t, value: pct, message: msg(t) });
-          if (fresh.length) {
-            const top = fresh[fresh.length - 1]!;
-            notifications.push({
-              channels,
-              n: {
-                title: `Tally: ${what} at ${pct.toFixed(0)}%`,
-                body: msg(top),
-                url: "/dashboard/limits",
-                tag: `limit-${s.provider}-${s.account_key}-${s.window}`,
-              },
-            });
-          }
+            `${rule.name ? `${rule.name}: ` : ""}${what} is at ${pct.toFixed(0)}% (≥ ${t}%)${resets ? ` — resets ${resets.toISOString().replace(".000Z", "Z")}` : ""}`;
+          pending.push({
+            ruleId,
+            periodKey,
+            value: pct,
+            channels,
+            crossed: crossed.map((t) => ({ threshold: t, message: msg(t) })),
+            notification: (top) => ({
+              title: `Tally: ${what} at ${pct.toFixed(0)}%`,
+              body: msg(top),
+              url: "/dashboard/limits",
+              tag: `limit-${s.provider}-${s.account_key}-${s.window}`,
+            }),
+          });
         }
       }
     } catch (e) {
       console.error("[alerts] rule failed", rule.id, e instanceof Error ? e.message : e);
     }
+  }
+
+  let fresh: Set<string>;
+  try {
+    fresh = pending.length ? await recordEvents(userId, pending) : new Set();
+  } catch (e) {
+    console.error("[alerts] recording events failed", e instanceof Error ? e.message : e);
+    return [];
+  }
+
+  const fired: FiredAlert[] = [];
+  const notifications: { channels: string[]; n: Notification }[] = [];
+  for (const p of pending) {
+    const isNew = p.crossed.filter((c) => fresh.has(`${p.ruleId}|${p.periodKey}|${c.threshold}`));
+    for (const c of isNew)
+      fired.push({ ruleId: p.ruleId, periodKey: p.periodKey, threshold: c.threshold, value: p.value, message: c.message });
+    if (isNew.length) notifications.push({ channels: p.channels, n: p.notification(isNew[isNew.length - 1]!.threshold) });
   }
 
   await Promise.all(notifications.map((x) => notifyUser(user, settings, x.channels, x.n)));

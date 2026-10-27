@@ -132,10 +132,12 @@ func parseQuota(m map[string]any, label string, minutes int) *window {
 	}
 	var pct float64
 	switch {
-	case func() bool { v, ok := num(m, pctUsedKeys); pct = norm(v); return ok }():
-	case func() bool { v, ok := num(m, pctRemainingKeys); pct = 100 - norm(v); return ok }():
+	// Absolute counts are unambiguous; the percent fields' unit (fraction vs 0–100)
+	// is undocumented, so the value-based guess in norm is only a fallback.
 	case hasT && total > 0 && hasC:
 		pct = consumed / total * 100
+	case func() bool { v, ok := num(m, pctUsedKeys); pct = norm(v); return ok }():
+	case func() bool { v, ok := num(m, pctRemainingKeys); pct = 100 - norm(v); return ok }():
 	default:
 		return nil
 	}

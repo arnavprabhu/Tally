@@ -1,6 +1,7 @@
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
+import { safeNext } from "@/lib/safe-next";
 
 export type SessionUser = {
   id: string;
@@ -8,6 +9,8 @@ export type SessionUser = {
   name: string;
   image?: string | null;
   plan: string;
+  /** When the current session was created (i.e. the last real sign-in). Used for step-up checks. */
+  sessionCreatedAt?: Date;
 };
 
 /** Current signed-in user (Better Auth session cookie) or null. */
@@ -28,6 +31,7 @@ export async function getSessionUser(): Promise<SessionUser | null> {
     name: u.name,
     image: u.image ?? null,
     plan: u.plan ?? "free",
+    sessionCreatedAt: session.session?.createdAt ? new Date(session.session.createdAt) : undefined,
   };
 }
 
@@ -44,6 +48,5 @@ export async function requireUser(next?: string): Promise<SessionUser> {
     const h = await headers();
     target = h.get("x-pathname") ?? h.get("x-url") ?? "/dashboard";
   }
-  if (!target.startsWith("/") || target.startsWith("//")) target = "/dashboard";
-  redirect(`/login?next=${encodeURIComponent(target)}`);
+  redirect(`/login?next=${encodeURIComponent(safeNext(target))}`);
 }

@@ -3,6 +3,7 @@ import { z } from "zod";
 import { queryRows } from "@/lib/server/db-util";
 import { bodyErrorResponse, jsonError, readJsonBody } from "@/lib/server/http";
 import { isAllowedPushEndpoint } from "@/lib/server/push";
+import { rateLimit, rateLimitResponse } from "@/lib/server/rate-limit";
 import { getSessionUser } from "@/lib/server/session";
 
 const subSchema = z.object({
@@ -10,9 +11,14 @@ const subSchema = z.object({
   keys: z.object({ p256dh: z.string().min(1).max(512), auth: z.string().min(1).max(256) }),
 });
 
+/** Browsers/devices kept per user; subscribing past this evicts the oldest. */
+const MAX_SUBSCRIPTIONS_PER_USER = 20;
+
 export async function POST(req: Request) {
   const user = await getSessionUser();
   if (!user) return jsonError(401, "unauthorized");
+  const rl = await rateLimit(`push-subscribe:${user.id}`, 20, 60 * 60_000);
+  if (!rl.ok) return rateLimitResponse(rl.retryAfter);
   let body: unknown;
   try {
     body = await readJsonBody(req, 8 * 1024);
@@ -35,6 +41,12 @@ export async function POST(req: Request) {
     WHERE push_subscriptions.user_id = excluded.user_id
     RETURNING 1 AS x`);
   if (!rows.length) return jsonError(409, "endpoint_in_use");
+  // Cap per user: keep the newest N (the one just written is always kept).
+  await queryRows(sql`
+    DELETE FROM push_subscriptions WHERE user_id = ${user.id} AND id IN (
+      SELECT id FROM push_subscriptions WHERE user_id = ${user.id}
+      ORDER BY (endpoint = ${p.data.endpoint}) DESC, created_at DESC OFFSET ${MAX_SUBSCRIPTIONS_PER_USER}
+    ) RETURNING 1 AS x`);
   return Response.json({ ok: true });
 }
 

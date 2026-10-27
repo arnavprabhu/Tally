@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/arnavprabhu/tally/agent/internal/core"
+	"github.com/arnavprabhu/tally/agent/internal/providers/safehttp"
 )
 
 const (
@@ -80,10 +81,8 @@ func (provider) Collect(ctx context.Context, env *core.Env) (*core.Result, error
 	}
 	end := today.AddDate(0, 0, 1)
 
-	c := &client{http: env.HTTP, key: key}
-	if c.http == nil {
-		c.http = &http.Client{Timeout: 10 * time.Second}
-	}
+	// x-api-key is a custom header net/http would forward across hosts on redirect.
+	c := &client{http: safehttp.Client(env.HTTP), key: key}
 	res := &core.Result{Replace: true}
 
 	// Organization (account). Non-fatal.

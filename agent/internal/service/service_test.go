@@ -61,3 +61,27 @@ func TestStatusNotInstalled(t *testing.T) {
 		t.Fatalf("pid %d for empty state dir", pid)
 	}
 }
+
+// A newline or %-specifier in an inherited path/env must not inject unit directives.
+func TestSystemdUnitInjection(t *testing.T) {
+	s := Spec{Executable: "/home/me/bin/tal%ly", StateDir: "/tmp/x\nExecStartPre=/bin/evil", Home: "/home/me",
+		Env: map[string]string{"TALLY_SERVER": "https://a\nExecStartPre=/bin/evil"}}
+	u := SystemdUnit(s)
+	for _, line := range strings.Split(u, "\n") {
+		if strings.HasPrefix(line, "ExecStartPre") {
+			t.Fatalf("injected directive:\n%s", u)
+		}
+	}
+	if !strings.Contains(u, "ExecStart=/home/me/bin/tal%%ly daemon") {
+		t.Fatalf("%% not escaped:\n%s", u)
+	}
+	if strings.Contains(u, "StandardOutput=") {
+		t.Fatalf("control-char log path must fall back to the journal:\n%s", u)
+	}
+	if err := s.validate(); err == nil {
+		t.Fatal("Install must refuse control characters")
+	}
+	if c := CronLine(Spec{Executable: "/b/tal%ly", StateDir: "/s"}); !strings.Contains(c, `tal\%ly`) {
+		t.Fatalf("cron %% not escaped: %s", c)
+	}
+}

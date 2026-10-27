@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -146,6 +148,39 @@ func (c *Config) ServerURL(def string) string {
 		s = def
 	}
 	return strings.TrimRight(s, "/")
+}
+
+// CheckServerURL rejects a server the agent must not send its device token to or
+// take updates from: anything but https, except plain http to a loopback host (a
+// local dev server). Userinfo, query strings and fragments are refused too.
+func CheckServerURL(s string) error {
+	u, err := url.Parse(s)
+	if err != nil || u.Host == "" || u.Opaque != "" {
+		return fmt.Errorf("server %q is not a valid URL (expected https://host)", s)
+	}
+	if u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+		return fmt.Errorf("server %q must be a plain https://host URL", s)
+	}
+	switch u.Scheme {
+	case "https":
+		return nil
+	case "http":
+		if IsLoopbackHost(u.Hostname()) {
+			return nil
+		}
+		return fmt.Errorf("server %q uses plain http; use https (http is only allowed for localhost)", s)
+	default:
+		return fmt.Errorf("server %q must use https", s)
+	}
+}
+
+// IsLoopbackHost reports whether host (no port) is localhost or a loopback IP.
+func IsLoopbackHost(host string) bool {
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
 }
 
 // AuthToken resolves the device token: $TALLY_TOKEN, then config.token.

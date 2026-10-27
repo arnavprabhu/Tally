@@ -1,6 +1,8 @@
 // Time-zone aware period math (no deps). All instants are UTC Dates; "days" are
 // YYYY-MM-DD strings in the user's zone; "hours" are YYYY-MM-DDTHH in the user's zone.
 
+import { MAX_SERIES_DAYS, localDateKey, localParts, zonedTimeToUtc } from "@/lib/server/time";
+
 export type PeriodKey = "today" | "7d" | "30d" | "month" | "all" | "custom";
 
 export type Period = {
@@ -30,47 +32,40 @@ export function safeTz(tz: string | null | undefined): string {
   return tz && isValidTimeZone(tz) ? tz : "UTC";
 }
 
-/** Local wall-clock parts of an instant in a zone. */
-function parts(date: Date, tz: string) {
-  const f = new Intl.DateTimeFormat("en-US", {
-    timeZone: tz,
-    hourCycle: "h23",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-  });
-  const o: Record<string, number> = {};
-  for (const p of f.formatToParts(date)) if (p.type !== "literal") o[p.type] = Number(p.value);
-  return { y: o.year, m: o.month, d: o.day, h: o.hour % 24, min: o.minute, s: o.second };
-}
-
-/** Offset (ms) of zone at instant: local wall time − UTC. */
-function offsetMs(date: Date, tz: string): number {
-  const p = parts(date, tz);
-  const asUtc = Date.UTC(p.y, p.m - 1, p.d, p.h, p.min, p.s);
-  return asUtc - Math.floor(date.getTime() / 1000) * 1000;
-}
-
-/** UTC instant for a local wall-clock time in tz. */
+/**
+ * UTC instant for a local wall-clock time in tz. Shares the DST-safe implementation with the
+ * server metrics (skipped local midnights start the day at the transition, repeated wall
+ * times take the earlier instant), so dashboard day boundaries match spend/alert math.
+ */
 export function zonedToUtc(y: number, m: number, d: number, h: number, tz: string): Date {
-  const guess = Date.UTC(y, m - 1, d, h);
-  let t = guess - offsetMs(new Date(guess), tz);
-  const o2 = offsetMs(new Date(t), tz);
-  t = guess - o2;
-  return new Date(t);
+  return zonedTimeToUtc(y, m, d, h, tz);
 }
 
 export function localDay(date: Date, tz: string): string {
-  const p = parts(date, tz);
-  return `${p.y}-${String(p.m).padStart(2, "0")}-${String(p.d).padStart(2, "0")}`;
+  return localDateKey(date, tz);
 }
 
 export function localHourKey(date: Date, tz: string): string {
-  const p = parts(date, tz);
-  return `${localDay(date, tz)}T${String(p.h).padStart(2, "0")}`;
+  return `${localDateKey(date, tz)}T${String(localParts(date, tz).hour).padStart(2, "0")}`;
+}
+
+/**
+ * Local hour keys (YYYY-MM-DDTHH, the same keys the usage SQL buckets by) of every UTC hour
+ * in [from, to). A 23-hour DST day yields 23 buckets (no phantom skipped hour); on a 25-hour
+ * day the repeated local hour is one bucket holding both hours, matching the SQL grouping.
+ */
+export function hourBuckets(from: Date, to: Date, tz: string): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  const H = 3_600_000;
+  for (let t = Math.ceil(from.getTime() / H) * H, i = 0; t < to.getTime() && i < 48; t += H, i++) {
+    const k = localHourKey(new Date(t), tz);
+    if (!seen.has(k)) {
+      seen.add(k);
+      out.push(k);
+    }
+  }
+  return out;
 }
 
 export function dayStartUtc(day: string, tz: string): Date {
@@ -87,7 +82,7 @@ export function addDays(day: string, n: number): string {
 export function daysBetween(fromDay: string, toDay: string): string[] {
   const out: string[] = [];
   let cur = fromDay;
-  for (let i = 0; i < 400 && cur <= toDay; i++) {
+  for (let i = 0; i < MAX_SERIES_DAYS && cur <= toDay; i++) {
     out.push(cur);
     cur = addDays(cur, 1);
   }
@@ -154,7 +149,7 @@ export function resolvePeriod(sp: SP, tz: string, now: Date, opts: { firstDay?: 
   const singleDay = fromDay === toDay;
   const granularity = singleDay ? "hour" : "day";
   const buckets = singleDay
-    ? Array.from({ length: 24 }, (_, h) => `${fromDay}T${String(h).padStart(2, "0")}`)
+    ? hourBuckets(from, to, tz)
     : daysBetween(fromDay, toDay);
   return {
     key,

@@ -84,6 +84,15 @@ func (provider) Collect(ctx context.Context, env *core.Env) (*core.Result, error
 func collectSessions(ctx context.Context, env *core.Env, root string) []core.UsageEvent {
 	files := kit.WalkFiles(root, func(n string) bool { return strings.HasSuffix(n, ".settings.json") })
 	sort.Strings(files)
+	// Filter on whole hours: every session sharing a start-hour bucket must be
+	// re-emitted together, or the (smaller) partial sum would be discarded by the
+	// ledger's max merge and real growth lost.
+	fenv := env
+	if !env.Since.IsZero() {
+		e := *env
+		e.Since = env.Since.UTC().Truncate(time.Hour)
+		fenv = &e
+	}
 	var out []core.UsageEvent
 	for _, f := range files {
 		if ctx.Err() != nil {
@@ -91,7 +100,7 @@ func collectSessions(ctx context.Context, env *core.Env, root string) []core.Usa
 		}
 		evs, err := kit.CachedEvents(env, f, func() ([]core.UsageEvent, error) { return parseSession(f) })
 		if err == nil {
-			out = append(out, kit.FilterSince(env, evs)...)
+			out = append(out, kit.FilterSince(fenv, evs)...)
 		}
 	}
 	return out
@@ -108,13 +117,17 @@ func parseSession(settingsPath string) ([]core.UsageEvent, error) {
 		return nil, err
 	}
 	sessionID := strings.TrimSuffix(filepath.Base(settingsPath), ".settings.json")
-	cwd, last := sessionMeta(strings.TrimSuffix(settingsPath, ".settings.json") + ".jsonl")
-	if last.IsZero() {
+	// tokenUsage is a running per-session total, so it is booked at a stable time —
+	// the session's first entry. Booking it at the (moving) last-activity time would
+	// land partial-then-full totals in two different hour buckets across syncs, and
+	// the ledger's per-hour max merge would count the session up to twice.
+	cwd, first := sessionMeta(strings.TrimSuffix(settingsPath, ".settings.json") + ".jsonl")
+	if first.IsZero() {
 		if st, err := os.Stat(settingsPath); err == nil {
-			last = st.ModTime().UTC()
+			first = st.ModTime().UTC()
 		}
 	}
-	ev, ok := sessionEvent(s, sessionID, cwd, last)
+	ev, ok := sessionEvent(s, sessionID, cwd, first)
 	if !ok {
 		return nil, nil
 	}
@@ -148,7 +161,7 @@ func sessionEvent(s settings, sessionID, cwd string, when time.Time) (core.Usage
 	}, true
 }
 
-// sessionMeta returns the session cwd and the latest entry timestamp from a Droid .jsonl.
+// sessionMeta returns the session cwd and the earliest entry timestamp from a Droid .jsonl.
 func sessionMeta(path string) (string, time.Time) {
 	f, err := os.Open(path)
 	if err != nil {
@@ -158,7 +171,7 @@ func sessionMeta(path string) (string, time.Time) {
 	sc := bufio.NewScanner(f)
 	sc.Buffer(make([]byte, 1<<20), 64<<20)
 	cwd := ""
-	var last time.Time
+	var first time.Time
 	for sc.Scan() {
 		var o struct {
 			Type      string `json:"type"`
@@ -171,9 +184,9 @@ func sessionMeta(path string) (string, time.Time) {
 		if o.Type == "session_start" && cwd == "" {
 			cwd = o.Cwd
 		}
-		if t, ok := kit.ParseTime(o.Timestamp); ok && t.After(last) {
-			last = t
+		if t, ok := kit.ParseTime(o.Timestamp); ok && (first.IsZero() || t.Before(first)) {
+			first = t
 		}
 	}
-	return cwd, last
+	return cwd, first
 }

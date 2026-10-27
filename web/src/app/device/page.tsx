@@ -19,6 +19,8 @@ const ERRORS: Record<string, string> = {
   expired: "This code expired. Run `tally login` again for a fresh one.",
   already_used: "This code was already used.",
   denied: "This request was denied.",
+  too_many_devices: "This account already has the maximum number of active machines. Revoke one under Machines, then try again.",
+  rate_limited: "Too many attempts. Wait a minute and try again.",
 };
 
 function Shell({ children, title, tag }: { children: React.ReactNode; title: string; tag: string }) {
@@ -79,7 +81,8 @@ async function DeviceInner({ searchParams }: { searchParams: PageProps<"/device"
   const err = one(sp.error);
   const user = await pageUser(code ? `/device?code=${encodeURIComponent(code)}` : "/device");
 
-  const approvedInfo = done === "approved" && code ? await lookupDeviceCode(code) : null;
+  // Only describe a code this user approved: never show another account's machine.
+  const approvedInfo = done === "approved" && code ? await lookupDeviceCode(code, { forUserId: user.id }) : null;
   if (approvedInfo && (approvedInfo.status === "approved" || approvedInfo.status === "consumed")) {
     return (
       <Shell title="Machine approved" tag="DONE">
@@ -116,7 +119,9 @@ async function DeviceInner({ searchParams }: { searchParams: PageProps<"/device"
 
   if (!code) return <CodeEntry />;
 
-  const info = await lookupDeviceCode(code);
+  let info = await lookupDeviceCode(code);
+  // A code that is no longer pending is only shown to the account that acted on it.
+  if (info && info.status !== "pending") info = await lookupDeviceCode(code, { forUserId: user.id });
   if (!info) return <CodeEntry error={err || "not_found"} />;
   const usable = info.status === "pending" && !info.expired;
 

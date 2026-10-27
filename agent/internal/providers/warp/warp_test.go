@@ -33,7 +33,7 @@ func TestWarp(t *testing.T) {
 	if l := res.Limits[1]; *l.Used != 60 || *l.Limit != 150 {
 		t.Fatalf("%+v", l)
 	}
-	if _, err := parse(map[string]any{"errors": []any{map[string]any{"message": "bad"}}}); err == nil {
+	if _, err := parse(map[string]any{"errors": []any{map[string]any{"message": "bad"}}}, ""); err == nil {
 		t.Fatal("graphql error ignored")
 	}
 }

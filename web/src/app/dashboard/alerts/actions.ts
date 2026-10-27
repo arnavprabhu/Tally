@@ -1,6 +1,6 @@
 "use server";
 
-import { and, eq } from "drizzle-orm";
+import { and, count, eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { db } from "@/db";
@@ -8,6 +8,8 @@ import { alertRules } from "@/db/schema";
 import { requireUser } from "@/lib/server/session";
 
 const UUID = /^[0-9a-f-]{36}$/i;
+/** Alert rules one account may have. */
+const MAX_RULES_PER_USER = 100;
 
 const ruleSchema = z.object({
   kind: z.enum(["spend", "limit"]),
@@ -85,6 +87,10 @@ export async function saveRule(_prev: RuleFormState, fd: FormData): Promise<Rule
       .set(values)
       .where(and(eq(alertRules.id, id), eq(alertRules.userId, user.id)));
   } else {
+    const [{ n }] = await db.select({ n: count() }).from(alertRules).where(eq(alertRules.userId, user.id));
+    if (n >= MAX_RULES_PER_USER) {
+      return { ok: false, error: `You can have up to ${MAX_RULES_PER_USER} alert rules. Delete one first.` };
+    }
     await db.insert(alertRules).values({ ...values, userId: user.id });
   }
   revalidatePath("/dashboard/alerts");

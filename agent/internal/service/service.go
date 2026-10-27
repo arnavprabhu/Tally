@@ -27,6 +27,7 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	"unicode"
 )
 
 // Label is the launchd label. It is a var so end-to-end tests can build a binary with
@@ -65,6 +66,21 @@ type Status struct {
 	Mode      Mode
 	Path      string
 	Detail    string
+}
+
+// validate refuses paths/env containing control characters: a newline in a unit
+// file, plist or crontab line would let an inherited env var inject directives.
+func (s Spec) validate() error {
+	bad := func(v string) bool { return strings.ContainsFunc(v, unicode.IsControl) }
+	if bad(s.Executable) || bad(s.StateDir) || bad(s.Home) {
+		return errors.New("service paths contain control characters; refusing to write a service definition")
+	}
+	for k, v := range s.Env {
+		if bad(k) || bad(v) {
+			return fmt.Errorf("environment variable %q contains control characters; unset it and retry", k)
+		}
+	}
+	return nil
 }
 
 func (s Spec) logPath() string { return filepath.Join(s.StateDir, "agent.log") }
@@ -155,7 +171,13 @@ func systemdUnit(s Spec, system bool) string {
 	if system {
 		target = "multi-user.target"
 	}
-	b.WriteString("StandardOutput=append:" + s.logPath() + "\nStandardError=append:" + s.logPath() + "\n\n[Install]\nWantedBy=" + target + "\n")
+	// append: paths can't be quoted; a path with control characters (a newline would
+	// inject a directive) falls back to the journal instead.
+	if lp := s.logPath(); !strings.ContainsFunc(lp, unicode.IsControl) {
+		lp = strings.ReplaceAll(lp, "%", "%%")
+		b.WriteString("StandardOutput=append:" + lp + "\nStandardError=append:" + lp + "\n")
+	}
+	b.WriteString("\n[Install]\nWantedBy=" + target + "\n")
 	return b.String()
 }
 
@@ -167,11 +189,16 @@ func CronLine(s Spec) string {
 		b.WriteString(" " + shQuote(k+"="+s.Env[k]))
 	}
 	b.WriteString(" " + shQuote(s.Executable) + " daemon >> " + shQuote(s.logPath()) + " 2>&1 " + cronMarker)
-	return b.String()
+	// cron turns an unescaped % into a newline (even inside quotes).
+	return strings.ReplaceAll(b.String(), "%", `\%`)
 }
 
+// systemdQuote renders one ExecStart/Environment word: % is escaped (systemd expands
+// %-specifiers), and anything with whitespace, quotes, backslashes or control
+// characters is double-quoted with C escapes, so a newline can never end the line.
 func systemdQuote(s string) string {
-	if !strings.ContainsAny(s, " \t\"'\\") {
+	s = strings.ReplaceAll(s, "%", "%%")
+	if !strings.ContainsAny(s, " \t\"'\\") && !strings.ContainsFunc(s, unicode.IsControl) {
 		return s
 	}
 	return strconv.Quote(s)
@@ -382,6 +409,9 @@ func removeCron() {
 // definition (in any mode) is replaced and the daemon restarted on the new binary.
 // Returns lines of advice to print.
 func Install(s Spec) ([]string, error) {
+	if err := s.validate(); err != nil {
+		return nil, err
+	}
 	if err := os.MkdirAll(s.StateDir, 0o700); err != nil {
 		return nil, err
 	}

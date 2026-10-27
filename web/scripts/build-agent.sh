@@ -11,6 +11,48 @@ WEB_DIR=$(pwd)
 AGENT_DIR="$WEB_DIR/../agent"
 
 [ -d "$AGENT_DIR" ] || { echo "build-agent: $AGENT_DIR not found" >&2; exit 1; }
+OUT_DIR="$WEB_DIR/public/downloads"
+
+if command -v sha256sum >/dev/null 2>&1; then SUM="sha256sum"; else SUM="shasum -a 256"; fi
+
+# Output cache. Compiling 4 targets from a cold Go cache takes ~4 minutes on Vercel,
+# and Go's own cache (~1.3 GB with toolchain + modules) is too big for Vercel's build
+# cache. Builds are reproducible, so instead the finished downloads/ directory is kept
+# in node_modules/.cache (which Vercel restores between builds), keyed by a hash of
+# everything that affects the output: agent sources, embedded files, signed release
+# manifest, build scripts and build env. Any change to those → full rebuild.
+# Only production builds (pushes to main) read or write it, so a preview branch can't
+# plant tarballs that a later production build would publish.
+CACHE_ROOT="$WEB_DIR/node_modules/.cache/tally-agent"
+use_cache=""
+if [ "${VERCEL_ENV:-}" = "production" ] || [ -n "${TALLY_AGENT_CACHE:-}" ]; then
+  use_cache=1
+fi
+input_hash() {
+  (
+    cd "$AGENT_DIR"
+    # go build ignores tests, testdata and docs; everything else (incl. go:embed files,
+    # release/ and scripts/) is part of the key.
+    find . -type f ! -name '*_test.go' ! -name '*.md' ! -path '*/testdata/*' ! -path './docs/*' \
+      -exec $SUM {} + | LC_ALL=C sort -k2
+    $SUM "$WEB_DIR/scripts/build-agent.sh" | awk '{print $1}'
+    printf 'server=%s version=%s targets=%s ldflags=%s\n' "${TALLY_DEFAULT_SERVER:-}" "${VERSION:-}" \
+      "${TARGETS:-}" "${EXTRA_LDFLAGS:-}"
+  ) | $SUM | awk '{print $1}'
+}
+if [ -n "$use_cache" ]; then
+  KEY=$(input_hash)
+  HIT="$CACHE_ROOT/$KEY"
+  if [ -f "$HIT/checksums.txt" ] && (cd "$HIT" && $SUM -c checksums.txt >/dev/null 2>&1); then
+    mkdir -p "$OUT_DIR"
+    rm -f "$OUT_DIR"/tally_*.tar.gz "$OUT_DIR"/release.txt "$OUT_DIR"/release.txt.sig
+    cp "$HIT"/* "$OUT_DIR"/
+    cp "$AGENT_DIR/internal/pricing/pricing.json" "$WEB_DIR/public/pricing.json"
+    echo "build-agent: agent unchanged, reused cached build ${KEY%"${KEY#????????????}"} ($(cat "$OUT_DIR/version.txt"))"
+    [ -f "$OUT_DIR/release.txt" ] && echo "build-agent: signed release manifest published (cached)"
+    exit 0
+  fi
+fi
 
 GO_VERSION=$(awk '/^go /{print $2; exit}' "$AGENT_DIR/go.mod")
 
@@ -59,4 +101,14 @@ fi
 export GOCACHE="${GOCACHE:-${TMPDIR:-/tmp}/tally-gocache}"
 export GOMODCACHE="${GOMODCACHE:-${TMPDIR:-/tmp}/tally-gomodcache}"
 
-OUT="$WEB_DIR/public/downloads" sh "$AGENT_DIR/scripts/build-release.sh"
+OUT="$OUT_DIR" sh "$AGENT_DIR/scripts/build-release.sh"
+
+if [ -n "$use_cache" ]; then
+  rm -rf "$CACHE_ROOT"
+  mkdir -p "$CACHE_ROOT/$KEY"
+  cp "$OUT_DIR"/tally_*.tar.gz "$OUT_DIR"/checksums.txt "$OUT_DIR"/version.txt "$CACHE_ROOT/$KEY"/
+  for f in release.txt release.txt.sig; do
+    [ -f "$OUT_DIR/$f" ] && cp "$OUT_DIR/$f" "$CACHE_ROOT/$KEY"/
+  done
+  echo "build-agent: cached this build for the next deploy"
+fi

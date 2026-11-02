@@ -1,4 +1,5 @@
 // Web Push (VAPID). Expired subscriptions (404/410) are deleted. Never throws.
+import "server-only"; // reads VAPID_PRIVATE_KEY
 import webpush from "web-push";
 import { sql } from "drizzle-orm";
 import { queryRows } from "./db-util";

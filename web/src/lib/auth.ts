@@ -1,3 +1,5 @@
+// Holds BETTER_AUTH_SECRET and OAuth client secrets: never bundle into client code.
+import "server-only";
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { nextCookies } from "better-auth/next-js";

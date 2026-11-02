@@ -1,4 +1,5 @@
 // Transactional email via Resend. Without RESEND_API_KEY: logs to console in dev, skips in production. Never throws.
+import "server-only"; // reads RESEND_API_KEY
 import { Resend } from "resend";
 
 let client: Resend | null | undefined;

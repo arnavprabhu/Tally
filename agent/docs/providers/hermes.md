@@ -58,14 +58,15 @@ billing mode comes from the current logins and the recorded mode. Labels are
 | `nous` | provider `nous` or host `*.nousresearch.com` | subscription. Inference draws Nous credits. The plan price, credits and limits live on the **`nous` provider's** account, so real spend isn't counted twice. |
 | `openai-codex` (label `ChatGPT (Codex)`) | provider `openai-codex` (aliases `chatgpt`, `chatgpt-codex`), or **any** provider whose base URL is `chatgpt.com` (that backend only accepts a ChatGPT login) | subscription. Priced at API-equivalent with the `openai` table, since Hermes records $0 (`cost_status=included`). |
 | `copilot`, `xai-oauth`, `qwen-oauth`, `minimax-oauth`, `google-gemini-cli` | Hermes OAuth/plan logins (aliases `copilot-acp`/`github-copilot`, `gemini-cli` fold in) | subscription |
-| `anthropic` | provider `anthropic` | api. Subscription if every Hermes credential for anthropic is OAuth (Claude Pro/Max borrowed from Claude Code). |
+| `claude-subscription-directsdk-experimental` (label `Claude subscription (DirectSDK)`) | provider `claude-subscription*` or base URL `process://claude-subscription*`: Hermes' Claude-subscription plugin, which drives the Claude Pro/Max login through the official Claude Code CLI | subscription. The plan price and the 5h/weekly windows live on the **`claude` provider's** account. Cost is the native list-price estimate Hermes recorded (`cost_source=provider_cost_api`), else Anthropic list prices. The account key stays the recorded provider id, so a renamed plugin gets its own account. |
+| `anthropic` | provider `anthropic` | api, unless Hermes runs on a Claude login: subscription (label `Claude (Pro/Max login)`) when the home has an OAuth source (an `auth.json` login or OAuth pool row, an OAuth-shaped `ANTHROPIC_TOKEN`/`CLAUDE_CODE_OAUTH_TOKEN` in the home's `.env`, `.anthropic_oauth.json`, or a signed-in Claude Code — `~/.claude/.credentials.json` or `oauthAccount` in `.claude.json` — unless `auth.adopt_external_logins: false`) and no usable API key (`ANTHROPIC_API_KEY` in `.env`, or an api-key pool row; a pool row seeded from an env var that is now empty is ignored). An OAuth `ANTHROPIC_TOKEN` wins over an API key, as in Hermes' `resolve_anthropic_token`. Values are classified by shape and dropped. |
 | `cline` | host `api.cline.bot` | api. Subscription once `cline-pass/*` models were used. |
 | `local` | lmstudio/ollama/vllm/…, or a loopback/private/`.local` base URL | free |
 | `openrouter`, `openai`, `deepseek`, … / `custom` | everything else (custom endpoints on known vendor hosts are named after the vendor) | api |
 
 The spec computes real spend as plan price for subscription accounts plus the API-equivalent
 for api accounts. With these accounts, OpenRouter or Anthropic-API usage through Hermes counts
-as real money, while Codex/Nous/local usage only adds API-equivalent value.
+as real money, while Claude-subscription/Codex/Nous/local usage only adds API-equivalent value.
 
 **Overlap with other providers (checked in the Hermes source):**
 
@@ -73,6 +74,10 @@ as real money, while Codex/Nous/local usage only adds API-equivalent value.
   nothing to `~/.claude/projects` or `~/.codex/sessions`, so there's no overlap with the
   `claude`/`codex` local-log providers. Plan *limits* (Codex 5h/weekly, Claude windows) still
   reflect Hermes usage; that's intended.
+- The Claude-subscription plugin starts `claude -p … --no-session-persistence` per request, so
+  Claude Code writes no transcript to `~/.claude/projects` and the `claude` provider never sees
+  those calls: Hermes is their only owner. They do count toward the Claude plan windows the
+  `claude` provider reports.
 - `hermes sessions import` (foreign Claude/Codex transcripts) creates sessions **without token
   counters**, so nothing is double counted.
 - **Exception — the codex app-server runtime; owner = `codex` provider.** The opt-in

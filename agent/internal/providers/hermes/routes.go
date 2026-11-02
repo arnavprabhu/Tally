@@ -1,14 +1,17 @@
 package hermes
 
 import (
+	"bytes"
 	"encoding/json"
 	"net"
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 
 	"github.com/arnavprabhu/tally/agent/internal/core"
+	kit "github.com/arnavprabhu/tally/agent/internal/providers/cliagentkit"
 )
 
 // routeInfo is one Hermes billing route → one Tally account under provider "hermes".
@@ -20,6 +23,7 @@ type routeInfo struct {
 	billing       string // default billing mode for the route
 	sawIncluded   bool   // Hermes recorded billing_mode=subscription_included for this route
 	oauth, apiKey bool   // current Hermes credentials for the route's provider
+	oauthFirst    bool   // an OAuth token Hermes resolves before any API key (ANTHROPIC_TOKEN)
 }
 
 func (r *routeInfo) key() string { return core.AccountKey("hermes:" + r.id) }
@@ -32,6 +36,7 @@ func (r *routeInfo) observe(rw row, auth homeAuth) {
 	a := auth[providerID(p)]
 	r.oauth = r.oauth || a.oauth
 	r.apiKey = r.apiKey || a.apiKey
+	r.oauthFirst = r.oauthFirst || a.oauthFirst
 }
 
 func (r *routeInfo) account() core.Account {
@@ -40,8 +45,12 @@ func (r *routeInfo) account() core.Account {
 	case billing == core.BillingFree:
 	case r.sawIncluded:
 		billing = core.BillingSubscription
-	case r.id == "anthropic" && r.oauth && !r.apiKey:
+	case r.id == "anthropic" && r.oauth && (!r.apiKey || r.oauthFirst):
 		billing = core.BillingSubscription // Claude Pro/Max login borrowed by Hermes
+	}
+	name := r.name
+	if r.id == "anthropic" && billing == core.BillingSubscription {
+		name = "Claude (Pro/Max login)"
 	}
 	plan := "via Hermes Agent"
 	switch billing {
@@ -55,7 +64,7 @@ func (r *routeInfo) account() core.Account {
 	return core.Account{
 		Provider:    id,
 		AccountKey:  r.key(),
-		Label:       "Hermes Agent · " + r.name,
+		Label:       "Hermes Agent · " + name,
 		PlanName:    plan,
 		BillingMode: billing,
 	}
@@ -117,6 +126,15 @@ var apiNames = map[string]string{
 func classify(provider, baseURL string) routeInfo {
 	p := providerID(provider)
 	switch {
+	case claudeSubscriptionRoute(p, baseURL):
+		// A Hermes plugin that drives the user's Claude Pro/Max login through the official Claude
+		// Code CLI (claude-subscription-directsdk[-experimental]). Usage draws on the Claude plan,
+		// whose price and limit windows are reported by the `claude` provider. The id stays the
+		// recorded provider id so existing hour buckets keep their account.
+		if p == "" || p == "custom" {
+			p = hostOf(baseURL)
+		}
+		return routeInfo{id: p, name: "Claude subscription (DirectSDK)", billing: core.BillingSubscription}
 	case p == "nous" || hostMatches(baseURL, "nousresearch.com"):
 		// Nous Portal inference draws on the Nous account's subscription/top-up credits; the
 		// money side (plan price, credits) is reported by the `nous` provider.
@@ -149,6 +167,14 @@ func classify(provider, baseURL string) routeInfo {
 		n = p
 	}
 	return routeInfo{id: p, name: n, billing: core.BillingAPI}
+}
+
+// claudeSubscriptionRoute reports whether a recorded route is Hermes' Claude-subscription
+// plugin, recorded as provider "claude-subscription-directsdk-experimental" with base URL
+// "process://claude-subscription-directsdk-experimental" (a local CLI process, not HTTP).
+func claudeSubscriptionRoute(p, baseURL string) bool {
+	return strings.HasPrefix(p, "claude-subscription") ||
+		strings.HasPrefix(strings.ToLower(strings.TrimSpace(baseURL)), "process://claude-subscription")
 }
 
 func hostOf(raw string) string {
@@ -185,41 +211,122 @@ func isLocalURL(raw string) bool {
 
 /* ───────── Hermes home metadata (read-only, no secrets kept) ───────── */
 
-type authKind struct{ oauth, apiKey bool }
+type authKind struct{ oauth, apiKey, oauthFirst bool }
 
 // homeAuth: provider id → which credential kinds this home holds (values never retained).
 type homeAuth map[string]authKind
 
-func readHomeAuth(home string) homeAuth {
+// readHomeAuth classifies the credentials a Hermes home can use, per provider. userHome is the
+// OS user's home (for the borrowed Claude Code login). Secret values are only classified by
+// shape and never kept.
+func readHomeAuth(home, userHome string) homeAuth {
 	out := homeAuth{}
-	data, err := os.ReadFile(filepath.Join(home, "auth.json"))
-	if err != nil || len(data) > 8<<20 {
-		return out
-	}
-	var root struct {
-		Providers map[string]json.RawMessage `json:"providers"`
-		Pool      map[string][]struct {
-			AuthType string `json:"auth_type"`
-		} `json:"credential_pool"`
-	}
-	if json.Unmarshal(data, &root) != nil {
-		return out
-	}
-	for p := range root.Providers { // providers.* holds OAuth/device-code logins
-		k := out[providerID(p)]
-		k.oauth = true
-		out[providerID(p)] = k
-	}
-	for p, entries := range root.Pool {
-		k := out[providerID(p)]
-		for _, e := range entries {
-			if strings.HasPrefix(strings.ToLower(e.AuthType), "oauth") {
+	dotEnv := filepath.Join(home, ".env")
+	if data, err := os.ReadFile(filepath.Join(home, "auth.json")); err == nil && len(data) <= 8<<20 {
+		var root struct {
+			Providers map[string]json.RawMessage `json:"providers"`
+			Pool      map[string][]struct {
+				AuthType string `json:"auth_type"`
+				Source   string `json:"source"`
+			} `json:"credential_pool"`
+		}
+		if json.Unmarshal(data, &root) == nil {
+			for p := range root.Providers { // providers.* holds OAuth/device-code logins
+				k := out[providerID(p)]
 				k.oauth = true
-			} else {
-				k.apiKey = true
+				out[providerID(p)] = k
+			}
+			for p, entries := range root.Pool {
+				k := out[providerID(p)]
+				for _, e := range entries {
+					if strings.HasPrefix(strings.ToLower(e.AuthType), "oauth") {
+						k.oauth = true
+					} else if v, ok := strings.CutPrefix(e.Source, "env:"); ok && kit.ReadDotEnv(dotEnv, v) == "" {
+						// A row Hermes seeded from an env var that is now empty: stale, unusable.
+						continue
+					} else {
+						k.apiKey = true
+					}
+				}
+				out[providerID(p)] = k
 			}
 		}
-		out[providerID(p)] = k
 	}
+	out["anthropic"] = anthropicAuth(home, userHome, out["anthropic"])
 	return out
+}
+
+// anthropicAuth adds the Anthropic credentials Hermes resolves outside auth.json, in its
+// resolve_anthropic_token order (agent/anthropic_credentials.py): ANTHROPIC_TOKEN /
+// CLAUDE_CODE_OAUTH_TOKEN, then ANTHROPIC_API_KEY (both from the home's .env), Hermes' own
+// PKCE login (.anthropic_oauth.json), and the borrowed Claude Code login unless
+// auth.adopt_external_logins is false. With no key at all Hermes runs on the Claude login.
+func anthropicAuth(home, userHome string, k authKind) authKind {
+	dotEnv := filepath.Join(home, ".env")
+	tok := kit.ReadDotEnv(dotEnv, "ANTHROPIC_TOKEN")
+	if tok == "" {
+		tok = kit.ReadDotEnv(dotEnv, "CLAUDE_CODE_OAUTH_TOKEN")
+	}
+	if tok != "" {
+		if anthropicOAuthToken(tok) {
+			k.oauth, k.oauthFirst = true, true
+		} else {
+			k.apiKey = true // a Console key pasted into ANTHROPIC_TOKEN
+		}
+	}
+	if kit.ReadDotEnv(dotEnv, "ANTHROPIC_API_KEY") != "" {
+		k.apiKey = true
+	}
+	if fileExists(filepath.Join(home, ".anthropic_oauth.json")) {
+		k.oauth = true
+	}
+	if adoptsExternalLogins(home) && claudeCodeLogin(userHome) {
+		k.oauth = true
+	}
+	return k
+}
+
+// anthropicOAuthToken mirrors Hermes' _is_oauth_token: setup/OAuth tokens, JWTs and cc- tokens.
+func anthropicOAuthToken(v string) bool {
+	return strings.HasPrefix(v, "sk-ant-oat") || strings.HasPrefix(v, "eyJ") || strings.HasPrefix(v, "cc-")
+}
+
+var adoptOff = regexp.MustCompile(`(?m)^\s+adopt_external_logins:\s*["']?(false|no|off)["']?\s*(#.*)?$`)
+
+func adoptsExternalLogins(home string) bool {
+	data, err := os.ReadFile(filepath.Join(home, "config.yaml"))
+	return err != nil || len(data) > 8<<20 || !adoptOff.Match(data)
+}
+
+// claudeCodeLogin reports whether Claude Code is signed in with a Claude account: its
+// credentials file (Linux/Windows), or the account metadata in .claude.json (macOS keeps the
+// token in the Keychain, which is never touched).
+func claudeCodeLogin(userHome string) bool {
+	dirs := []string{filepath.Join(userHome, ".claude")}
+	for _, d := range strings.Split(os.Getenv("CLAUDE_CONFIG_DIR"), ",") {
+		if d = strings.TrimSpace(d); d != "" {
+			dirs = append(dirs, kit.ExpandHome(userHome, d))
+		}
+	}
+	configs := []string{filepath.Join(userHome, ".claude.json")}
+	for _, d := range dirs {
+		if fileExists(filepath.Join(d, ".credentials.json")) {
+			return true
+		}
+		configs = append(configs, filepath.Join(d, ".claude.json"))
+	}
+	for _, c := range configs {
+		if st, err := os.Stat(c); err != nil || !st.Mode().IsRegular() || st.Size() > 64<<20 {
+			continue
+		}
+		if data, err := os.ReadFile(c); err == nil && bytes.Contains(data, []byte(`"oauthAccount"`)) {
+			return true
+		}
+	}
+	return false
+}
+
+func fileExists(p string) bool {
+	st, err := os.Stat(p)
+	return err == nil && st.Mode().IsRegular()
 }

@@ -123,7 +123,7 @@ func (provider) Collect(ctx context.Context, env *core.Env) (*core.Result, error
 			}
 			continue
 		}
-		auth := readHomeAuth(h)
+		auth := readHomeAuth(h, env.Home)
 		for _, r := range rows {
 			if !includeAppServer && ownedByCodex(r) {
 				continue // the codex CLI logged these turns to ~/.codex; the codex provider counts them
@@ -223,6 +223,8 @@ func ownedByCodex(r row) bool {
 func pricingProvider(provider, baseURL string) string {
 	p := providerID(provider)
 	switch {
+	case claudeSubscriptionRoute(p, baseURL):
+		return "anthropic"
 	case p == "openrouter" || hostMatches(baseURL, "openrouter.ai"):
 		return "openrouter"
 	case p == "anthropic":

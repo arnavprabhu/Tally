@@ -55,7 +55,7 @@ func makeDB(t *testing.T, home string, stmts ...string) {
 }
 
 func isolate(t *testing.T) {
-	for _, k := range []string{"HERMES_HOME", "HERMES_DATA_DIR_SUFFIX"} {
+	for _, k := range []string{"HERMES_HOME", "HERMES_DATA_DIR_SUFFIX", "CLAUDE_CONFIG_DIR"} {
 		t.Setenv(k, "")
 	}
 }
@@ -330,9 +330,117 @@ func TestReadHomeAuthNoSecrets(t *testing.T) {
 	h := t.TempDir()
 	os.WriteFile(filepath.Join(h, "auth.json"), []byte(`{"providers":{"openai-codex":{"tokens":{"access_token":"x"}}},
 	 "credential_pool":{"anthropic":[{"auth_type":"api_key","access_token":"k"}],"custom:omlx":[{"auth_type":"oauth"}]}}`), 0o600)
-	a := readHomeAuth(h)
+	a := readHomeAuth(h, t.TempDir())
 	if !a["openai-codex"].oauth || !a["anthropic"].apiKey || a["anthropic"].oauth || !a["custom"].oauth {
 		t.Fatalf("auth = %+v", a)
+	}
+}
+
+// TestClaudeSubscriptionDirectSDK: Hermes' claude-subscription-directsdk plugin drives the
+// Claude Pro/Max login through the Claude Code CLI. Its rows (main loop + aux tasks) are one
+// subscription account, keyed by the recorded provider id (unchanged from earlier releases so
+// already-uploaded hour buckets stay put), priced with the native list-price estimate Hermes
+// recorded, else Anthropic list prices.
+func TestClaudeSubscriptionDirectSDK(t *testing.T) {
+	isolate(t)
+	home := t.TempDir()
+	h := filepath.Join(home, ".hermes")
+	const ds = "'claude-subscription-directsdk-experimental','process://claude-subscription-directsdk-experimental'"
+	makeDB(t, h,
+		`INSERT INTO sessions VALUES ('d1','tui','claude-opus-5-5[1m]',`+f(ts(0))+`,12,3000,500000,20000,0,'/Users/x/code/Tally',NULL,`+ds+`,NULL,1.5,NULL,'estimated',4,NULL)`,
+		`INSERT INTO session_model_usage VALUES ('d1','claude-opus-5-5[1m]',`+ds+`,'','',3,10,2900,500000,20000,800,1.5,0,'estimated','provider_cost_api',`+f(ts(0))+`,`+f(ts(time.Hour))+`)`,
+		`INSERT INTO session_model_usage VALUES ('d1','claude-haiku-5-5[1m]',`+ds+`,'','title_generation',1,2,100,0,0,0,0,0,'unknown',NULL,`+f(ts(time.Minute))+`,`+f(ts(time.Minute))+`)`,
+	)
+	res, err := provider{}.Collect(context.Background(), testEnv(home))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Accounts) != 1 {
+		t.Fatalf("accounts = %+v", res.Accounts)
+	}
+	a := res.Accounts[0]
+	if a.AccountKey != core.AccountKey("hermes:claude-subscription-directsdk-experimental") ||
+		a.Label != "Hermes Agent · Claude subscription (DirectSDK)" || a.BillingMode != core.BillingSubscription {
+		t.Fatalf("account = %+v", a)
+	}
+	if len(res.Events) != 2 {
+		t.Fatalf("events = %+v", res.Events)
+	}
+	for _, e := range res.Events {
+		if e.AccountKey != a.AccountKey || e.CostUSD <= 0 {
+			t.Fatalf("event = %+v", e)
+		}
+		if e.Model == "claude-opus-5-5[1m]" && e.CostUSD != 1.5 {
+			t.Fatalf("recorded native list-price estimate not kept: %+v", e)
+		}
+	}
+	if pricingProvider("claude-subscription-directsdk", "") != "anthropic" {
+		t.Fatal("a renamed (non-experimental) plugin id should still price as anthropic")
+	}
+}
+
+// TestAnthropicBorrowedClaudeLogin: with no Anthropic API key, Hermes' native anthropic
+// provider runs on the borrowed Claude Code login (subscription), not pay-per-token.
+func TestAnthropicBorrowedClaudeLogin(t *testing.T) {
+	isolate(t)
+	billing := func(t *testing.T, setup func(home, h string)) core.Account {
+		t.Helper()
+		home := t.TempDir()
+		h := filepath.Join(home, ".hermes")
+		makeDB(t, h,
+			`INSERT INTO session_model_usage VALUES ('a1','claude-opus-5-5','anthropic','https://api.anthropic.com','','',2,10,500,9000,100,0,0.4,0,'estimated','official_docs_snapshot',`+f(ts(0))+`,`+f(ts(0))+`)`)
+		setup(home, h)
+		res, err := provider{}.Collect(context.Background(), testEnv(home))
+		if err != nil || len(res.Accounts) != 1 {
+			t.Fatalf("collect: %v %+v", err, res)
+		}
+		return res.Accounts[0]
+	}
+	write := func(p, s string) {
+		os.MkdirAll(filepath.Dir(p), 0o700)
+		if err := os.WriteFile(p, []byte(s), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	claudeJSON := func(home string) { write(filepath.Join(home, ".claude.json"), `{"oauthAccount":{"emailAddress":"x"}}`) }
+
+	if a := billing(t, func(home, h string) {}); a.BillingMode != core.BillingAPI || a.Label != "Hermes Agent · Anthropic API" {
+		t.Fatalf("no Claude login: %+v", a)
+	}
+	// macOS: Claude Code signed in (token in the Keychain, account in ~/.claude.json), empty .env keys.
+	if a := billing(t, func(home, h string) {
+		claudeJSON(home)
+		write(filepath.Join(h, ".env"), "ANTHROPIC_TOKEN=\nANTHROPIC_API_KEY=\n")
+	}); a.BillingMode != core.BillingSubscription || a.Label != "Hermes Agent · Claude (Pro/Max login)" {
+		t.Fatalf("borrowed Claude Code login: %+v", a)
+	}
+	// Linux: credentials file + a stale pool row seeded from a now-empty ANTHROPIC_API_KEY.
+	if a := billing(t, func(home, h string) {
+		write(filepath.Join(home, ".claude", ".credentials.json"), `{}`)
+		write(filepath.Join(h, ".env"), "ANTHROPIC_API_KEY=\n")
+		write(filepath.Join(h, "auth.json"), `{"credential_pool":{"anthropic":[{"auth_type":"api_key","source":"env:ANTHROPIC_API_KEY"}]}}`)
+	}); a.BillingMode != core.BillingSubscription {
+		t.Fatalf("stale env-seeded key row: %+v", a)
+	}
+	// A real API key wins over the borrowed login (Hermes prunes OAuth rows then).
+	if a := billing(t, func(home, h string) {
+		claudeJSON(home)
+		write(filepath.Join(h, ".env"), "ANTHROPIC_API_KEY=sk-ant-api03-test\n")
+	}); a.BillingMode != core.BillingAPI {
+		t.Fatalf("api key: %+v", a)
+	}
+	// ...unless an OAuth token in ANTHROPIC_TOKEN, which Hermes resolves first.
+	if a := billing(t, func(home, h string) {
+		write(filepath.Join(h, ".env"), "ANTHROPIC_TOKEN=sk-ant-oat01-test\nANTHROPIC_API_KEY=sk-ant-api03-test\n")
+	}); a.BillingMode != core.BillingSubscription {
+		t.Fatalf("oauth token first: %+v", a)
+	}
+	// auth.adopt_external_logins: false — Hermes never reads the Claude Code login.
+	if a := billing(t, func(home, h string) {
+		claudeJSON(home)
+		write(filepath.Join(h, "config.yaml"), "auth:\n  adopt_external_logins: false\n")
+	}); a.BillingMode != core.BillingAPI {
+		t.Fatalf("adoption off: %+v", a)
 	}
 }
 

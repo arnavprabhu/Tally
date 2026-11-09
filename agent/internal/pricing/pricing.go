@@ -159,7 +159,7 @@ func resolve(provider, model string) lookupResult {
 	}
 	// Family fallback for bare Claude family names ("opus", "claude-sonnet-thinking").
 	last := cands[len(cands)-1]
-	for _, fam := range []string{"opus", "sonnet", "haiku"} {
+	for _, fam := range []string{"opus", "sonnet", "haiku", "fable", "mythos"} {
 		if strings.Contains(last, fam) && (last == fam || strings.Contains(last, "claude")) {
 			if r, ok := try(fam); ok {
 				return r

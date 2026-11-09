@@ -120,3 +120,28 @@ func TestCanonical(t *testing.T) {
 		}
 	}
 }
+
+func TestNewestModelPrices(t *testing.T) {
+	cases := map[string]float64{ // model -> USD per 1M input tokens
+		"claude-fable-5-2":       8,
+		"claude-mythos-5-2":      8,
+		"claude-mythos-5-2-fast": 16,
+		"claude-opus-5-5":        4,
+		"claude-sonnet-5-5":      2,
+		"claude-haiku-5-5":       0.1,
+		"fable":                  8,
+		"mythos":                 8,
+		"claude-3-haiku":         0.25,
+		"gpt-6.1-terra":          1,
+	}
+	for m, want := range cases {
+		p, _, ok := Lookup("", m)
+		if !ok {
+			t.Errorf("%s: no price", m)
+			continue
+		}
+		if got := p.Input * 1e6; got < want*0.999 || got > want*1.001 {
+			t.Errorf("%s: input = %g/M, want %g/M", m, got, want)
+		}
+	}
+}

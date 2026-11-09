@@ -209,8 +209,8 @@ func main() {
 			fmt.Fprintf(os.Stderr, "warning: alias %s -> %s: target missing\n", a, t)
 		}
 	}
-	// Family aliases: "opus"/"sonnet"/"haiku" → newest first-party version.
-	reFam := regexp.MustCompile(`^claude-(opus|sonnet|haiku)-(\d+)(?:-(\d+))?$`)
+	// Family aliases: "opus"/"sonnet"/"haiku"/"fable"/"mythos" → newest first-party version.
+	reFam := regexp.MustCompile(`^claude-(opus|sonnet|haiku|fable|mythos)-(\d+)(?:-(\d+))?$`)
 	best := map[string][2]int{}
 	for k := range models {
 		s := reFam.FindStringSubmatch(k)

@@ -81,14 +81,34 @@ function MixLegend({ s, total }: { s?: TokenSplit; total?: number }) {
   );
 }
 
-function Stat({ label, value, sub, primary = false }: { label: string; value: string; sub?: React.ReactNode; primary?: boolean }) {
+function Stat({
+  label,
+  value,
+  sub,
+  primary = false,
+  text = false,
+}: {
+  label: string;
+  value: string;
+  sub?: React.ReactNode;
+  primary?: boolean;
+  /** Value is a name (model id), not a number: smaller type that wraps instead of truncating. */
+  text?: boolean;
+}) {
   return (
     <div className={`p-4 sm:p-5 min-w-0 flex flex-col justify-between gap-3 ${primary ? "inv" : "bg-bg"}`}>
       <p className={`font-mono text-[11px] font-bold uppercase tracking-[0.12em] ${primary ? "" : "text-muted"}`}>{label}</p>
-      <p className="font-mono font-extrabold tabular-nums tracking-[-0.04em] leading-none text-[30px] sm:text-[38px] truncate" title={value}>
+      <p
+        className={`font-mono font-extrabold tracking-[-0.03em] ${
+          text
+            ? "text-[20px] sm:text-[24px] leading-[1.15] [overflow-wrap:anywhere] line-clamp-2"
+            : "tabular-nums leading-none text-[30px] sm:text-[38px] truncate"
+        }`}
+        title={value}
+      >
         {value}
       </p>
-      {sub && <div className={`font-mono text-[11px] leading-snug truncate ${primary ? "opacity-80" : "text-muted"}`}>{sub}</div>}
+      {sub && <div className={`font-mono text-[11px] leading-snug [overflow-wrap:anywhere] ${primary ? "opacity-80" : "text-muted"}`}>{sub}</div>}
     </div>
   );
 }
@@ -167,11 +187,13 @@ export default async function ModelsPage({ searchParams }: PageProps<"/dashboard
             />
             <Stat
               label="Top by value"
+              text
               value={topValue ? topValue.label : "—"}
               sub={topValue ? `${fmtUsd(topValue.apiUsd)} · ${fmtPct(topValue.share * 100)} of value` : undefined}
             />
             <Stat
               label="Top by tokens"
+              text
               value={topTokens ? topTokens.label : "—"}
               sub={topTokens ? `${fmtTokens(topTokens.tokens)} · ${fmtPct(t.tokens ? (topTokens.tokens / t.tokens) * 100 : 0)} of tokens` : undefined}
             />

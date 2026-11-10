@@ -173,7 +173,7 @@ export function StackedBarsView(p: StackedBarsViewProps) {
             <div
               id={tipId}
               role="tooltip"
-              className="pointer-events-none absolute top-2 z-10 min-w-[190px] max-w-[260px] border-2 border-fg bg-bg shadow-hard p-3 font-mono text-xs"
+              className="pointer-events-none absolute top-2 z-10 min-w-[190px] max-w-[min(340px,calc(100%-28px))] border-2 border-fg bg-bg shadow-hard p-3 font-mono text-xs"
               style={
                 tipLeftPct > 55
                   ? { right: `calc(${100 - tipLeftPct}% + 14px)` }
@@ -195,9 +195,11 @@ export function StackedBarsView(p: StackedBarsViewProps) {
                       className={`flex items-center gap-2 ${tip.s != null && tip.s !== si ? "opacity-50" : ""}`}
                     >
                       <span aria-hidden="true" className="inline-block w-2.5 h-2.5 shrink-0" style={{ background: seriesFill(s.index) }} />
-                      <span className={`truncate uppercase ${tip.s === si ? "font-extrabold" : "font-bold"}`}>{s.label}</span>
-                      <span className="ml-auto pl-3 tabular-nums">{p.fmtValues[tip.i][si]}</span>
-                      <span className="w-9 text-right tabular-nums text-muted">
+                      <span className={`min-w-0 flex-1 truncate uppercase ${tip.s === si ? "font-extrabold" : "font-bold"}`} title={s.label}>
+                        {s.label}
+                      </span>
+                      <span className="shrink-0 pl-3 tabular-nums">{p.fmtValues[tip.i][si]}</span>
+                      <span className="w-9 shrink-0 text-right tabular-nums text-muted">
                         {Math.round((v / p.totals[tip.i]) * 100)}%
                       </span>
                     </li>

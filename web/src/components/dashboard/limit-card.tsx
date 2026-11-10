@@ -51,9 +51,9 @@ export function groupLimits(limits: LimitItem[]): LimitGroup[] {
 function LimitRow({ l }: { l: LimitItem }) {
   const p = l.usedPercent;
   return (
-    <div className="px-4 py-3 grid gap-2">
+    <div className="px-4 py-3 grid grid-cols-[minmax(0,1fr)] gap-2 min-w-0">
       <div className="flex items-baseline justify-between gap-3">
-        <p className="label truncate min-w-0">{l.label}</p>
+        <p className="label truncate min-w-0" title={l.label}>{l.label}</p>
         {isBalance(l) ? (
           <span className="font-mono text-xl font-extrabold leading-none tabular-nums">{money(l, l.limit)}</span>
         ) : (
@@ -81,7 +81,7 @@ export function LimitGroupCard({ g }: { g: LimitGroup }) {
   const hot = g.items.some((l) => l.usedPercent != null && l.usedPercent >= 80);
   return (
     <div
-      className={`bg-bg grid content-start ${hot ? "outline-[3px] outline-accent -outline-offset-[5px] outline-dashed" : ""}`}
+      className={`bg-bg grid grid-cols-[minmax(0,1fr)] content-start min-w-0 ${hot ? "outline-[3px] outline-accent -outline-offset-[5px] outline-dashed" : ""}`}
     >
       <div className="px-4 pt-4 pb-3 border-b-2 border-fg flex items-start justify-between gap-3">
         <div className="min-w-0">

@@ -167,7 +167,7 @@ export default async function OverviewPage({ searchParams }: PageProps<"/dashboa
           }
         >
           <div className="overflow-hidden">
-            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 -mr-[2px] -mb-[2px] [&>*]:border-r-2 [&>*]:border-b-2 [&>*]:border-fg">
+            <div className="grid grid-cols-[minmax(0,1fr)] sm:grid-cols-[repeat(2,minmax(0,1fr))] xl:grid-cols-[repeat(3,minmax(0,1fr))] -mr-[2px] -mb-[2px] [&>*]:border-r-2 [&>*]:border-b-2 [&>*]:border-fg">
               {limitGroups.map((g) => (
                 <LimitGroupCard key={g.key} g={g} />
               ))}

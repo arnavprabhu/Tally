@@ -1,12 +1,17 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useId, useLayoutEffect, useRef, useState } from "react";
 import { seriesFill } from "./patterns";
 
 // Interactive stacked bars. All numbers arrive pre-formatted from the server wrapper
 // (stacked-bars.tsx) because format functions can't cross the server/client boundary.
 
-export type ChartSeriesView = { key: string; label: string; index: number; total: string };
+export type ChartSeriesView = {
+  key: string;
+  label: string;
+  index: number;
+  total: string;
+};
 
 export type StackedBarsViewProps = {
   title: string;
@@ -35,6 +40,8 @@ export function StackedBarsView(p: StackedBarsViewProps) {
   const [hover, setHover] = useState<{ i: number; s: number | null } | null>(null);
   const [legendHover, setLegendHover] = useState<number | null>(null);
   const tipId = useId();
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const tipRef = useRef<HTMLDivElement>(null);
   const pw = W - M.l - M.r;
   const ph = H - M.t - M.b;
   const n = Math.max(1, p.buckets.length);
@@ -46,168 +53,195 @@ export function StackedBarsView(p: StackedBarsViewProps) {
   const empty = p.totals.every((t) => t <= 0);
 
   const tip = hover && p.totals[hover.i] > 0 ? hover : null;
-  const tipLeftPct = tip ? ((M.l + (tip.i + 0.5) * band) / W) * 100 : 0;
+  const tipI = tip?.i ?? -1;
+
+  // Place the tooltip against the *visible* part of the chart: on narrow screens the chart
+  // scrolls horizontally, so a position relative to the full chart width can land off-screen.
+  // Prefer the right of the bar, flip left when it doesn't fit, and clamp inside the view.
+  const placeTip = () => {
+    const sc = scrollRef.current;
+    const el = tipRef.current;
+    if (tipI < 0 || !sc || !el) return;
+    const view = sc.clientWidth;
+    const x = ((M.l + (tipI + 0.5) * band) / W) * sc.scrollWidth - sc.scrollLeft;
+    const w = el.offsetWidth;
+    const pad = 4;
+    let left = x + 14;
+    if (left + w > view - pad) left = x - 14 - w;
+    left = Math.max(pad, Math.min(left, view - w - pad));
+    el.style.left = `${left}px`;
+    el.style.visibility = "visible";
+  };
+  useLayoutEffect(placeTip, [tipI, band, hover]);
 
   return (
     <div>
-      <div className="relative overflow-x-auto">
-        <div className="relative min-w-[620px]" onPointerLeave={() => setHover(null)}>
-          <svg
-            className="chart block w-full h-auto select-none"
-            viewBox={`0 0 ${W} ${H}`}
-            role="img"
-            aria-label={p.ariaLabel}
-            aria-describedby={tip ? tipId : undefined}
-          >
-            {p.ticks.map((t) => (
-              <g key={t.v}>
-                <line
-                  x1={M.l}
-                  x2={W - M.r}
-                  y1={y(t.v)}
-                  y2={y(t.v)}
-                  className={t.v === 0 ? undefined : "gridline"}
-                  stroke={t.v === 0 ? "currentColor" : undefined}
-                  strokeWidth={t.v === 0 ? 2 : 1}
-                  strokeDasharray={t.v === 0 ? undefined : "2 4"}
-                />
-                <text x={M.l - 10} y={y(t.v) + 4} textAnchor="end" fontSize="11" className="muted-text">
-                  {t.label}
-                </text>
-              </g>
-            ))}
-            <line x1={M.l} x2={M.l} y1={M.t - 6} y2={M.t + ph} stroke="currentColor" strokeWidth="2" />
-
-            {p.buckets.map((b, i) => {
-              const x0 = M.l + i * band;
-              const bx = x0 + (band - bw) / 2;
-              const isCurrent = i === p.currentIndex;
-              const dimBar = hover != null && hover.i !== i;
-              let acc = 0;
-              return (
-                <g
-                  key={b}
-                  tabIndex={p.totals[i] > 0 ? 0 : -1}
-                  onFocus={() => setHover({ i, s: null })}
-                  onBlur={() => setHover(null)}
-                  onPointerEnter={() => setHover({ i, s: null })}
-                  style={{ outline: "none" }}
-                >
-                  <rect
-                    x={x0}
-                    y={M.t}
-                    width={band}
-                    height={ph}
-                    fill={hover?.i === i ? "var(--grid)" : "transparent"}
-                  />
-                  {p.series.map((s, si) => {
-                    const v = p.values[i][si];
-                    if (v <= 0) return null;
-                    const y1 = y(acc + v);
-                    const y0 = y(acc);
-                    acc += v;
-                    const h = Math.max(1, y0 - y1);
-                    const dimSeries = focusSeries != null && focusSeries !== si;
-                    return (
-                      <rect
-                        key={s.key}
-                        x={bx}
-                        y={y0 - h}
-                        width={bw}
-                        height={h}
-                        style={{ fill: seriesFill(s.index), transition: "opacity 120ms" }}
-                        opacity={dimSeries ? 0.3 : dimBar ? 0.55 : 1}
-                        stroke="var(--bg)"
-                        strokeWidth={h > gap * 2 ? gap : 0}
-                        onPointerEnter={() => setHover({ i, s: si })}
-                        onPointerLeave={() => setHover({ i, s: null })}
-                      />
-                    );
-                  })}
-                  {p.showTotals && p.totals[i] > 0 && (
-                    <text x={bx + bw / 2} y={y(p.totals[i]) - 6} textAnchor="middle" fontSize="10.5" fontWeight="700">
-                      {p.fmtTotals[i]}
-                    </text>
-                  )}
-                  {(p.xLabels[i] || isCurrent) && (
-                    <text
-                      x={x0 + band / 2}
-                      y={H - M.b + 18}
-                      textAnchor="middle"
-                      fontSize="10.5"
-                      fontWeight={isCurrent ? 800 : 400}
-                      className={isCurrent ? undefined : "muted-text"}
-                    >
-                      {p.xLabels[i] || p.headings[i]}
-                    </text>
-                  )}
-                  {isCurrent && (
-                    <path
-                      d={`M${x0 + band / 2 - 5} ${H - M.b + 2} L${x0 + band / 2 + 5} ${H - M.b + 2} L${x0 + band / 2} ${H - M.b - 4} Z`}
-                      fill="currentColor"
-                    />
-                  )}
-                </g>
-              );
-            })}
-
-            {empty && (
-              <g>
-                <rect
-                  x={W / 2 - 110}
-                  y={M.t + ph / 2 - 18}
-                  width="220"
-                  height="36"
-                  style={{ fill: "var(--bg)" }}
-                  stroke="currentColor"
-                  strokeWidth="2"
-                />
-                <text x={W / 2} y={M.t + ph / 2 + 4} textAnchor="middle" fontSize="12" fontWeight="700">
-                  NO DATA IN RANGE
-                </text>
-              </g>
-            )}
-          </svg>
-
-          {tip && (
-            <div
-              id={tipId}
-              role="tooltip"
-              className="pointer-events-none absolute top-2 z-10 min-w-[190px] max-w-[min(340px,calc(100%-28px))] border-2 border-fg bg-bg shadow-hard p-3 font-mono text-xs"
-              style={
-                tipLeftPct > 55
-                  ? { right: `calc(${100 - tipLeftPct}% + 14px)` }
-                  : { left: `calc(${tipLeftPct}% + 14px)` }
-              }
+      <div className="relative">
+        <div ref={scrollRef} className="overflow-x-auto" onScroll={placeTip}>
+          <div className="relative min-w-[620px]" onPointerLeave={() => setHover(null)}>
+            <svg
+              className="chart block w-full h-auto select-none"
+              viewBox={`0 0 ${W} ${H}`}
+              role="img"
+              aria-label={p.ariaLabel}
+              aria-describedby={tip ? tipId : undefined}
             >
-              <div className="flex items-baseline justify-between gap-3 pb-2 mb-2 border-b-2 border-fg">
-                <span className="font-bold uppercase tracking-wider">{p.headings[tip.i]}</span>
-                <span className="font-bold tabular-nums">{p.fmtTotals[tip.i]}</span>
-              </div>
-              <ul className="grid gap-1">
-                {p.series
-                  .map((s, si) => ({ s, si, v: p.values[tip.i][si] }))
-                  .filter((r) => r.v > 0)
-                  .sort((a, b) => b.v - a.v)
-                  .map(({ s, si, v }) => (
-                    <li
-                      key={s.key}
-                      className={`flex items-center gap-2 ${tip.s != null && tip.s !== si ? "opacity-50" : ""}`}
-                    >
-                      <span aria-hidden="true" className="inline-block w-2.5 h-2.5 shrink-0" style={{ background: seriesFill(s.index) }} />
-                      <span className={`min-w-0 flex-1 truncate uppercase ${tip.s === si ? "font-extrabold" : "font-bold"}`} title={s.label}>
-                        {s.label}
-                      </span>
-                      <span className="shrink-0 pl-3 tabular-nums">{p.fmtValues[tip.i][si]}</span>
-                      <span className="w-9 shrink-0 text-right tabular-nums text-muted">
-                        {Math.round((v / p.totals[tip.i]) * 100)}%
-                      </span>
-                    </li>
-                  ))}
-              </ul>
-            </div>
-          )}
+              {p.ticks.map((t) => (
+                <g key={t.v}>
+                  <line
+                    x1={M.l}
+                    x2={W - M.r}
+                    y1={y(t.v)}
+                    y2={y(t.v)}
+                    className={t.v === 0 ? undefined : "gridline"}
+                    stroke={t.v === 0 ? "currentColor" : undefined}
+                    strokeWidth={t.v === 0 ? 2 : 1}
+                    strokeDasharray={t.v === 0 ? undefined : "2 4"}
+                  />
+                  <text x={M.l - 10} y={y(t.v) + 4} textAnchor="end" fontSize="11" className="muted-text">
+                    {t.label}
+                  </text>
+                </g>
+              ))}
+              <line x1={M.l} x2={M.l} y1={M.t - 6} y2={M.t + ph} stroke="currentColor" strokeWidth="2" />
+
+              {p.buckets.map((b, i) => {
+                const x0 = M.l + i * band;
+                const bx = x0 + (band - bw) / 2;
+                const isCurrent = i === p.currentIndex;
+                const dimBar = hover != null && hover.i !== i;
+                let acc = 0;
+                return (
+                  <g
+                    key={b}
+                    tabIndex={p.totals[i] > 0 ? 0 : -1}
+                    onFocus={() => setHover({ i, s: null })}
+                    onBlur={() => setHover(null)}
+                    onPointerEnter={() => setHover({ i, s: null })}
+                    style={{ outline: "none" }}
+                  >
+                    <rect
+                      x={x0}
+                      y={M.t}
+                      width={band}
+                      height={ph}
+                      fill={hover?.i === i ? "var(--grid)" : "transparent"}
+                    />
+                    {p.series.map((s, si) => {
+                      const v = p.values[i][si];
+                      if (v <= 0) return null;
+                      const y1 = y(acc + v);
+                      const y0 = y(acc);
+                      acc += v;
+                      const h = Math.max(1, y0 - y1);
+                      const dimSeries = focusSeries != null && focusSeries !== si;
+                      return (
+                        <rect
+                          key={s.key}
+                          x={bx}
+                          y={y0 - h}
+                          width={bw}
+                          height={h}
+                          style={{
+                            fill: seriesFill(s.index),
+                            transition: "opacity 120ms",
+                          }}
+                          opacity={dimSeries ? 0.3 : dimBar ? 0.55 : 1}
+                          stroke="var(--bg)"
+                          strokeWidth={h > gap * 2 ? gap : 0}
+                          onPointerEnter={() => setHover({ i, s: si })}
+                          onPointerLeave={() => setHover({ i, s: null })}
+                        />
+                      );
+                    })}
+                    {p.showTotals && p.totals[i] > 0 && (
+                      <text x={bx + bw / 2} y={y(p.totals[i]) - 6} textAnchor="middle" fontSize="10.5" fontWeight="700">
+                        {p.fmtTotals[i]}
+                      </text>
+                    )}
+                    {(p.xLabels[i] || isCurrent) && (
+                      <text
+                        x={x0 + band / 2}
+                        y={H - M.b + 18}
+                        textAnchor="middle"
+                        fontSize="10.5"
+                        fontWeight={isCurrent ? 800 : 400}
+                        className={isCurrent ? undefined : "muted-text"}
+                      >
+                        {p.xLabels[i] || p.headings[i]}
+                      </text>
+                    )}
+                    {isCurrent && (
+                      <path
+                        d={`M${x0 + band / 2 - 5} ${H - M.b + 2} L${x0 + band / 2 + 5} ${H - M.b + 2} L${x0 + band / 2} ${H - M.b - 4} Z`}
+                        fill="currentColor"
+                      />
+                    )}
+                  </g>
+                );
+              })}
+
+              {empty && (
+                <g>
+                  <rect
+                    x={W / 2 - 110}
+                    y={M.t + ph / 2 - 18}
+                    width="220"
+                    height="36"
+                    style={{ fill: "var(--bg)" }}
+                    stroke="currentColor"
+                    strokeWidth="2"
+                  />
+                  <text x={W / 2} y={M.t + ph / 2 + 4} textAnchor="middle" fontSize="12" fontWeight="700">
+                    NO DATA IN RANGE
+                  </text>
+                </g>
+              )}
+            </svg>
+          </div>
         </div>
+        {tip && (
+          <div
+            id={tipId}
+            role="tooltip"
+            ref={tipRef}
+            className="pointer-events-none absolute top-2 left-0 z-10 min-w-[190px] max-w-[min(340px,calc(100%_-_8px))] border-2 border-fg bg-bg shadow-hard p-3 font-mono text-xs"
+            style={{ visibility: "hidden" }}
+          >
+            <div className="flex items-baseline justify-between gap-3 pb-2 mb-2 border-b-2 border-fg">
+              <span className="font-bold uppercase tracking-wider">{p.headings[tip.i]}</span>
+              <span className="font-bold tabular-nums">{p.fmtTotals[tip.i]}</span>
+            </div>
+            <ul className="grid grid-cols-[minmax(0,1fr)] gap-1">
+              {p.series
+                .map((s, si) => ({ s, si, v: p.values[tip.i][si] }))
+                .filter((r) => r.v > 0)
+                .sort((a, b) => b.v - a.v)
+                .map(({ s, si, v }) => (
+                  <li
+                    key={s.key}
+                    className={`flex min-w-0 items-center gap-2 ${tip.s != null && tip.s !== si ? "opacity-50" : ""}`}
+                  >
+                    <span
+                      aria-hidden="true"
+                      className="inline-block w-2.5 h-2.5 shrink-0"
+                      style={{ background: seriesFill(s.index) }}
+                    />
+                    <span
+                      className={`min-w-0 flex-1 truncate uppercase ${tip.s === si ? "font-extrabold" : "font-bold"}`}
+                      title={s.label}
+                    >
+                      {s.label}
+                    </span>
+                    <span className="shrink-0 pl-3 tabular-nums">{p.fmtValues[tip.i][si]}</span>
+                    <span className="w-9 shrink-0 text-right tabular-nums text-muted">
+                      {Math.round((v / p.totals[tip.i]) * 100)}%
+                    </span>
+                  </li>
+                ))}
+            </ul>
+          </div>
+        )}
       </div>
 
       {p.legend && p.series.length > 0 && (
@@ -216,11 +250,18 @@ export function StackedBarsView(p: StackedBarsViewProps) {
             <li
               key={s.key}
               className="flex items-center gap-2 font-mono text-xs cursor-default"
-              style={{ opacity: legendHover != null && legendHover !== si ? 0.45 : 1, transition: "opacity 120ms" }}
+              style={{
+                opacity: legendHover != null && legendHover !== si ? 0.45 : 1,
+                transition: "opacity 120ms",
+              }}
               onPointerEnter={() => setLegendHover(si)}
               onPointerLeave={() => setLegendHover(null)}
             >
-              <span aria-hidden="true" className="inline-block w-3 h-3 shrink-0" style={{ background: seriesFill(s.index) }} />
+              <span
+                aria-hidden="true"
+                className="inline-block w-3 h-3 shrink-0"
+                style={{ background: seriesFill(s.index) }}
+              />
               <span className="uppercase font-bold tracking-wider">{s.label}</span>
               <span className="text-muted tabular-nums">{s.total}</span>
             </li>

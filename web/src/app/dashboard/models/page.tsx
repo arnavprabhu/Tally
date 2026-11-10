@@ -26,58 +26,45 @@ const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
 
 const SORTS: ModelSort[] = ["api", "tokens", "input", "output", "cache", "requests", "rate", "last"];
 
-/** Token kinds, drawn in this order in every mix bar. */
-const MIX: { key: keyof TokenSplit; label: string; fill: string }[] = [
-  { key: "input", label: "Input", fill: "var(--fg)" },
-  { key: "cacheRead", label: "Cache read", fill: "url(#tp-dots)" },
-  { key: "cacheWrite", label: "Cache write", fill: "url(#tp-diag)" },
-  { key: "output", label: "Output", fill: "var(--accent)" },
-  { key: "reasoning", label: "Reasoning", fill: "var(--s3)" },
+/** Token kinds, in the order the breakdown tiles show them. */
+const KINDS: { key: keyof TokenSplit; label: string; hint: string }[] = [
+  { key: "input", label: "Input", hint: "fresh prompt tokens" },
+  { key: "cacheRead", label: "Cache read", hint: "prompt reused from cache" },
+  { key: "cacheWrite", label: "Cache write", hint: "prompt written to cache" },
+  { key: "output", label: "Output", hint: "generated text" },
+  { key: "reasoning", label: "Reasoning", hint: "thinking tokens" },
 ];
 
-function MixBar({ s, total, className = "h-3" }: { s: TokenSplit; total: number; className?: string }) {
-  let x = 0;
-  const label = MIX.filter((m) => s[m.key] > 0)
-    .map((m) => `${m.label} ${total > 0 ? Math.round((s[m.key] / total) * 100) : 0}%`)
-    .join(", ");
+/** One tile per token kind: count, share of all tokens and a share meter. */
+function TokenBreakdown({ s, total }: { s: TokenSplit; total: number }) {
   return (
-    <svg
-      className={`chart block w-full border-[1.5px] border-fg ${className}`}
-      preserveAspectRatio="none"
-      viewBox="0 0 100 10"
-      role="img"
-      aria-label={`Token mix: ${label || "none"}`}
-    >
-      {total > 0 &&
-        MIX.map((m) => {
-          const w = (s[m.key] / total) * 100;
-          if (w <= 0) return null;
-          const r = <rect key={m.key} x={x} y="0" width={w} height="10" style={{ fill: m.fill }} />;
-          x += w;
-          return r;
-        })}
-    </svg>
-  );
-}
-
-function MixLegend({ s, total }: { s?: TokenSplit; total?: number }) {
-  return (
-    <ul className="flex flex-wrap gap-x-4 gap-y-1.5 font-mono text-[11px]">
-      {MIX.map((m) => (
-        <li key={m.key} className="flex items-center gap-1.5">
-          <svg className="chart w-3 h-3 border-[1.5px] border-fg shrink-0" viewBox="0 0 10 10" aria-hidden="true">
-            <rect width="10" height="10" style={{ fill: m.fill }} />
-          </svg>
-          <span className="uppercase font-bold tracking-wider">{m.label}</span>
-          {s && (
-            <span className="text-muted tabular-nums">
-              {fmtTokens(s[m.key])}
-              {total ? ` · ${fmtPct((s[m.key] / total) * 100, s[m.key] / total < 0.1 ? 1 : 0)}` : ""}
-            </span>
-          )}
-        </li>
-      ))}
-    </ul>
+    <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 gap-[2px] bg-fg">
+      {KINDS.map((k) => {
+        const share = total > 0 ? s[k.key] / total : 0;
+        const pct = share * 100;
+        return (
+          <div key={k.key} className="bg-bg p-4 min-w-0 flex flex-col gap-2">
+            <p className="font-mono text-[11px] font-bold uppercase tracking-[0.12em] text-muted">{k.label}</p>
+            <p className="font-mono font-extrabold tabular-nums tracking-[-0.03em] leading-none text-[26px]">
+              {fmtTokens(s[k.key])}
+            </p>
+            <div
+              className="h-2 border-[1.5px] border-fg"
+              role="meter"
+              aria-label={`${k.label} share of tokens`}
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={Math.round(pct)}
+            >
+              <div className="h-full bg-fg" style={{ width: share > 0 ? `max(2px, ${pct}%)` : 0 }} />
+            </div>
+            <p className="font-mono text-[11px] text-muted leading-snug">
+              <span className="text-fg font-bold tabular-nums">{fmtPct(pct, pct > 0 && pct < 10 ? 1 : 0)}</span> · {k.hint}
+            </p>
+          </div>
+        );
+      })}
+    </div>
   );
 }
 
@@ -237,12 +224,9 @@ export default async function ModelsPage({ searchParams }: PageProps<"/dashboard
             />
           </Panel>
 
-          {/* Overall token mix */}
-          <Panel className="mb-8" title={`Token mix · ${fmtTokens(t.tokens)} tokens · ${fmtInt(t.requests)} requests`}>
-            <MixBar s={t} total={t.tokens} className="h-6 border-2" />
-            <div className="mt-3">
-              <MixLegend s={t} total={t.tokens} />
-            </div>
+          {/* Token breakdown */}
+          <Panel className="mb-8" flush title={`Tokens by kind · ${fmtTokens(t.tokens)} total · ${fmtInt(t.requests)} requests`}>
+            <TokenBreakdown s={t} total={t.tokens} />
           </Panel>
 
           {/* Full table */}
@@ -260,9 +244,6 @@ export default async function ModelsPage({ searchParams }: PageProps<"/dashboard
               </nav>
             }
           >
-            <div className="px-4 py-3 border-b-2 border-fg">
-              <MixLegend />
-            </div>
             <div className="overflow-x-auto">
               <table className="tbl">
                 <thead>
@@ -271,7 +252,6 @@ export default async function ModelsPage({ searchParams }: PageProps<"/dashboard
                     {th("api", "API value")}
                     <th scope="col" className="w-[140px]">Share</th>
                     {th("tokens", "Tokens")}
-                    <th scope="col" className="min-w-[140px]">Mix</th>
                     {th("input", "Input")}
                     {th("output", "Output")}
                     {th("cache", "Cache r / w")}
@@ -292,9 +272,6 @@ export default async function ModelsPage({ searchParams }: PageProps<"/dashboard
                     <td className="r border-t-2 border-fg">{fmtUsd(t.apiUsd)}</td>
                     <td className="border-t-2 border-fg" />
                     <td className="r border-t-2 border-fg">{fmtTokens(t.tokens)}</td>
-                    <td className="border-t-2 border-fg">
-                      <MixBar s={t} total={t.tokens} />
-                    </td>
                     <td className="r border-t-2 border-fg">{fmtTokens(t.input)}</td>
                     <td className="r border-t-2 border-fg">{fmtTokens(t.output + t.reasoning)}</td>
                     <td className="r border-t-2 border-fg">
@@ -364,9 +341,6 @@ function ModelTr({ r, group, nowMs }: { r: ModelRow; group: ModelGroup; nowMs: n
         <ShareBar share={r.share} fill={r.seriesIndex != null ? seriesFill(r.seriesIndex) : "url(#tp-dots)"} />
       </td>
       <td className="r">{fmtTokens(r.tokens)}</td>
-      <td>
-        <MixBar s={r} total={r.tokens} />
-      </td>
       <td className="r">{fmtTokens(r.input)}</td>
       <td className="r" title={r.reasoning > 0 ? `output ${fmtInt(r.output)} + reasoning ${fmtInt(r.reasoning)}` : undefined}>
         {fmtTokens(r.output + r.reasoning)}

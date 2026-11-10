@@ -14,16 +14,23 @@ export function PeriodPicker({
   metric,
   fromDay,
   toDay,
+  basePath = "/dashboard",
+  keep = {},
 }: {
   current: PeriodKey;
   metric: string;
   fromDay: string;
   toDay: string;
+  /** Page the picker links to. */
+  basePath?: string;
+  /** Extra query params to carry across period changes (e.g. sort / grouping). */
+  keep?: Record<string, string>;
 }) {
   const q = (p: PeriodKey) => {
     const s = new URLSearchParams({ p });
     if (metric !== "api") s.set("m", metric);
-    return `/dashboard?${s}`;
+    for (const [k, v] of Object.entries(keep)) s.set(k, v);
+    return `${basePath}?${s}`;
   };
   return (
     <div className="flex flex-wrap items-stretch gap-3">
@@ -45,11 +52,14 @@ export function PeriodPicker({
         </summary>
         <form
           method="get"
-          action="/dashboard"
+          action={basePath}
           className="absolute right-0 xl:right-auto xl:left-0 mt-2 z-30 panel p-3 grid gap-2 w-[260px]"
         >
           <input type="hidden" name="p" value="custom" />
           {metric !== "api" && <input type="hidden" name="m" value={metric} />}
+          {Object.entries(keep).map(([k, v]) => (
+            <input key={k} type="hidden" name={k} value={v} />
+          ))}
           <label className="grid gap-1">
             <span className="label">From</span>
             <input type="date" name="from" defaultValue={fromDay} className="input input-sm" required />

@@ -12,6 +12,8 @@ export type StackedBarsProps = {
   title: string;
   /** Render the interactive legend under the chart (hovering an entry highlights that series). */
   legend?: boolean;
+  /** What the series are, for the accessible description ("provider", "model"). */
+  splitBy?: string;
 };
 
 function niceCeil(max: number): { top: number; step: number } {
@@ -29,7 +31,7 @@ const MONTHS = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "
  * Server wrapper: scale, ticks and every label are computed and formatted here (format
  * functions can't cross into client components); StackedBarsView draws and handles hover.
  */
-export function StackedBars({ buckets, granularity, series, values, format, currentBucket, title, legend }: StackedBarsProps) {
+export function StackedBars({ buckets, granularity, series, values, format, currentBucket, title, legend, splitBy = "provider" }: StackedBarsProps) {
   const totals = values.map((row) => row.reduce((s, v) => s + v, 0));
   const max = Math.max(0, ...totals);
   const n = Math.max(1, buckets.length);
@@ -52,7 +54,7 @@ export function StackedBars({ buckets, granularity, series, values, format, curr
   return (
     <StackedBarsView
       title={title}
-      ariaLabel={`${title}. Peak ${format(max)}${peak >= 0 && max > 0 ? ` on ${heading(buckets[peak])}` : ""}. Hover or focus a bar for the split by provider.`}
+      ariaLabel={`${title}. Peak ${format(max)}${peak >= 0 && max > 0 ? ` on ${heading(buckets[peak])}` : ""}. Hover or focus a bar for the split by ${splitBy}.`}
       buckets={buckets}
       xLabels={buckets.map((b, i) => (i % labelEvery === 0 ? xLabel(b) : ""))}
       headings={buckets.map(heading)}

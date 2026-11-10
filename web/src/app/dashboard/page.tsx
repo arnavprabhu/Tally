@@ -184,7 +184,7 @@ export default async function OverviewPage({ searchParams }: PageProps<"/dashboa
         <Panel title="By account" flush right={<Link href="/dashboard/accounts" className="btn btn-sm">Edit</Link>}>
           <BreakdownTable rows={ov.byAccount} nameHeader="Account" showReal />
         </Panel>
-        <Panel title="By model" flush>
+        <Panel title="By model" flush right={<Link href={`/dashboard/models${period.key === "custom" ? `?p=custom&from=${period.fromDay}&to=${period.toDay}` : period.key === "30d" ? "" : `?p=${period.key}`}${metric === "tokens" ? `${period.key === "30d" ? "?" : "&"}m=tokens` : ""}`} className="btn btn-sm">Details →</Link>}>
           <BreakdownTable rows={ov.byModel} nameHeader="Model" max={12} />
         </Panel>
         <Panel title="By project" flush>

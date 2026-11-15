@@ -1,10 +1,11 @@
 // Package antigravity reports Google Antigravity model quota (Gemini / Claude+GPT
 // five-hour and weekly groups) by talking to the local language server that the
-// Antigravity app, IDE extension or `agy` CLI runs on 127.0.0.1 — the same local
-// endpoints the app's own UI uses (RetrieveUserQuotaSummary, GetUserStatus). The CSRF
-// token is read from the server's command line (`ps`), ports via `lsof`. No OAuth
-// tokens are read or refreshed. Data is only available while Antigravity/agy is running.
-// Port of CodexBar Providers/Antigravity (local probe; OAuth + `agy -p` print mode not ported).
+// Antigravity app or IDE extension runs on 127.0.0.1 — the same local endpoints
+// the app's own UI uses (RetrieveUserQuotaSummary, GetUserStatus) — and falling
+// back to `agy -p /usage --output-format json` when the local server is absent or
+// requires an unexposed CSRF token (agy >= 1.2.2). No OAuth tokens are read or
+// refreshed.
+// Port of CodexBar Providers/Antigravity (local probe + CLI print usage).
 package antigravity
 
 import (
@@ -15,11 +16,16 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
+	"syscall"
 	"time"
 
 	"github.com/arnavprabhu/tally/agent/internal/core"
@@ -57,6 +63,10 @@ var (
 			Proxy:           nil,
 		},
 	}
+	findCLI = func(env *core.Env) string {
+		return idekit.FindBinary(idekit.Home(env), "agy", "AGY_CLI_PATH")
+	}
+	runCLI = runAgyUsage
 )
 
 func init() {
@@ -67,12 +77,13 @@ func init() {
 			Kinds:       []core.Kind{core.KindLocalAuth},
 			DefaultOn:   true,
 			Description: "Antigravity model quota (5-hour / weekly groups) and plan",
-			Docs:        "Reads the local Antigravity/agy language server while the app or `agy` is running (CSRF token from its command line)",
+			Docs:        "Reads the local Antigravity language server while the app is running, or falls back to `agy -p /usage --output-format json` (`AGY_CLI_PATH` overrides)",
 		},
 		DetectFn: func(env *core.Env) bool {
 			h := idekit.Home(env)
 			return idekit.AnyExists("/Applications/Antigravity.app", filepath.Join(h, "Applications", "Antigravity.app"),
-				filepath.Join(h, ".gemini", "antigravity"), filepath.Join(h, ".local", "bin", "agy"))
+				filepath.Join(h, ".gemini", "antigravity"), filepath.Join(h, ".gemini", "antigravity-cli")) ||
+				findCLI(env) != ""
 		},
 		CollectFn: collect,
 	})
@@ -179,14 +190,19 @@ func post(ctx context.Context, ep endpoint, path string, body any) ([]byte, erro
 var defaultBody = map[string]any{"metadata": map[string]any{"ideName": "antigravity", "extensionName": "antigravity", "ideVersion": "unknown", "locale": "en"}}
 
 func collect(ctx context.Context, env *core.Env) (*core.Result, error) {
-	out, err := listProcesses(ctx)
-	if err != nil {
-		return nil, idekit.Errf(id, "ps: %v", err)
+	var servers []server
+	var psErr error
+	if out, err := listProcesses(ctx); err != nil {
+		psErr = err
+	} else {
+		servers = parseProcesses(out)
 	}
-	servers := parseProcesses(out)
-	if len(servers) == 0 {
-		return nil, idekit.Errf(id, "Antigravity app / agy is not running (quota is read from its local server)")
-	}
+	// Prefer desktop/IDE language servers that expose a CSRF token over tokenless
+	// `agy` CLI processes (agy >= 1.2.2 rejects tokenless local requests with 401).
+	sort.SliceStable(servers, func(i, j int) bool {
+		return (servers[i].csrf != "") && (servers[j].csrf == "")
+	})
+
 	var lastErr error
 	for _, s := range servers {
 		var eps []endpoint
@@ -207,8 +223,30 @@ func collect(ctx context.Context, env *core.Env) (*core.Result, error) {
 			if err == nil {
 				return res, nil
 			}
-			lastErr = err
+			// Keep an HTTP status error (e.g. HTTP 401) rather than letting a
+			// subsequent non-TLS port's transport error mask it.
+			if lastErr == nil || !strings.Contains(lastErr.Error(), "HTTP ") {
+				lastErr = err
+			}
 		}
+	}
+
+	if bin := findCLI(env); bin != "" {
+		out, err := runCLI(ctx, bin)
+		if res, parseErr := parseCLIUsageReport(out); parseErr == nil {
+			return res, nil
+		} else if err != nil {
+			return nil, idekit.Errf(id, "%v", err)
+		} else {
+			return nil, idekit.Errf(id, "%v", parseErr)
+		}
+	}
+
+	if psErr != nil {
+		return nil, idekit.Errf(id, "ps: %v", psErr)
+	}
+	if len(servers) == 0 {
+		return nil, idekit.Errf(id, "Antigravity app / agy is not running (quota is read from its local server)")
 	}
 	if lastErr == nil {
 		lastErr = fmt.Errorf("no listening port found")
@@ -218,18 +256,174 @@ func collect(ctx context.Context, env *core.Env) (*core.Result, error) {
 
 func fetch(ctx context.Context, ep endpoint) (*core.Result, error) {
 	var status map[string]any
-	if data, err := post(ctx, ep, pathUserStatus, defaultBody); err == nil {
-		status, _ = idekit.DecodeJSONObject(data)
+	statusData, statusErr := post(ctx, ep, pathUserStatus, defaultBody)
+	if statusErr == nil {
+		status, _ = idekit.DecodeJSONObject(statusData)
 	}
-	if data, err := post(ctx, ep, pathQuotaSummary, map[string]any{"forceRefresh": true}); err == nil {
-		if res, err := parseQuotaSummary(data, status); err == nil {
+	quotaData, quotaErr := post(ctx, ep, pathQuotaSummary, map[string]any{"forceRefresh": true})
+	if quotaErr == nil {
+		if res, err := parseQuotaSummary(quotaData, status); err == nil {
 			return res, nil
 		}
 	}
-	if status == nil {
-		return nil, fmt.Errorf("no response from %s", ep.url)
+	if status != nil {
+		return parseUserStatus(status)
 	}
-	return parseUserStatus(status)
+	if quotaErr != nil {
+		return nil, fmt.Errorf("%s: %w", ep.url, quotaErr)
+	}
+	if statusErr != nil {
+		return nil, fmt.Errorf("%s: %w", ep.url, statusErr)
+	}
+	return nil, fmt.Errorf("no response from %s", ep.url)
+}
+
+// runAgyUsage invokes `agy -p /usage --output-format json` in a private temp dir
+// with stubbed `open`/`xdg-open` and `AGY_CLI_DISABLE_AUTO_UPDATE=true` so an
+// unauthenticated CLI cannot pop open a browser window or stall on auto-update.
+func runAgyUsage(ctx context.Context, bin string) (string, error) {
+	tmpDir, err := os.MkdirTemp("", "tally-agy-*")
+	if err != nil {
+		return "", err
+	}
+	defer os.RemoveAll(tmpDir)
+
+	stub := []byte("#!/bin/sh\nexit 1\n")
+	for _, name := range []string{"open", "xdg-open"} {
+		if err := os.WriteFile(filepath.Join(tmpDir, name), stub, 0o700); err != nil {
+			return "", err
+		}
+	}
+
+	runCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+
+	cmd := exec.CommandContext(runCtx, bin, "-p", "/usage", "--output-format", "json", "--print-timeout", "25s")
+	cmd.Dir = tmpDir
+	cmd.Stdin = nil
+	cmd.Env = agyEnv(tmpDir)
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.WaitDelay = 2 * time.Second
+	cmd.Cancel = func() error {
+		if cmd.Process != nil {
+			_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+		}
+		return nil
+	}
+
+	var authRequired atomic.Bool
+	onAuth := func() {
+		if authRequired.CompareAndSwap(false, true) {
+			cancel()
+		}
+	}
+	var out cappedBuffer
+	out.max = 4 << 20
+	stdoutW := &authWatchWriter{dst: &out, onAuth: onAuth}
+	stderrW := &authWatchWriter{onAuth: onAuth}
+	cmd.Stdout = stdoutW
+	cmd.Stderr = stderrW
+
+	if err := cmd.Start(); err != nil {
+		return "", err
+	}
+	err = cmd.Wait()
+	if authRequired.Load() {
+		return "", fmt.Errorf("agy is not logged in; run `agy` to authenticate")
+	}
+	if runCtx.Err() == context.DeadlineExceeded {
+		return out.String(), fmt.Errorf("agy timed out after 30s")
+	}
+	if err != nil {
+		return out.String(), err
+	}
+	return out.String(), nil
+}
+
+func agyEnv(tmpDir string) []string {
+	path := os.Getenv("PATH")
+	for _, d := range []string{"/opt/homebrew/bin", "/usr/local/bin"} {
+		if !strings.Contains(path, d) {
+			path += string(os.PathListSeparator) + d
+		}
+	}
+	if path == "" {
+		path = tmpDir
+	} else {
+		path = tmpDir + string(os.PathListSeparator) + path
+	}
+	overrides := map[string]string{
+		"PATH":                        path,
+		"BROWSER":                     filepath.Join(tmpDir, "open"),
+		"AGY_CLI_DISABLE_AUTO_UPDATE": "true",
+		"NO_COLOR":                    "1",
+		"CI":                          "1",
+	}
+	var env []string
+	for _, entry := range os.Environ() {
+		k, _, ok := strings.Cut(entry, "=")
+		if ok {
+			if _, drop := overrides[k]; drop {
+				continue
+			}
+		}
+		env = append(env, entry)
+	}
+	for k, v := range overrides {
+		env = append(env, k+"="+v)
+	}
+	return env
+}
+
+type cappedBuffer struct {
+	buf bytes.Buffer
+	max int
+}
+
+func (b *cappedBuffer) Write(p []byte) (int, error) {
+	if b.buf.Len() < b.max {
+		n := min(len(p), b.max-b.buf.Len())
+		b.buf.Write(p[:n])
+	}
+	return len(p), nil
+}
+
+func (b *cappedBuffer) String() string { return b.buf.String() }
+
+// authWatchWriter scans streaming CLI output for interactive OAuth login prompts
+// so unauthenticated `agy -p /usage` runs abort immediately instead of hanging
+// for agy's 60s login timeout.
+type authWatchWriter struct {
+	mu     sync.Mutex
+	tail   string
+	dst    io.Writer
+	onAuth func()
+}
+
+func (w *authWatchWriter) Write(p []byte) (int, error) {
+	if w.dst != nil {
+		_, _ = w.dst.Write(p)
+	}
+	w.mu.Lock()
+	combined := w.tail + strings.ToLower(string(p))
+	if len(combined) > 512 {
+		w.tail = combined[len(combined)-256:]
+	} else {
+		w.tail = combined
+	}
+	w.mu.Unlock()
+
+	for _, marker := range []string{
+		"authentication required",
+		"waiting for authentication",
+		"please visit the url to log in",
+	} {
+		if strings.Contains(combined, marker) {
+			w.onAuth()
+			break
+		}
+	}
+	return len(p), nil
 }
 
 func identity(status map[string]any) (email, plan string) {
@@ -281,6 +475,26 @@ func account(status map[string]any) *idekit.Builder {
 	return idekit.NewBuilder(id).Account(email, email, plan, billing, nil)
 }
 
+// parseCLIUsageReport parses `agy -p /usage --output-format json` stdout.
+func parseCLIUsageReport(out string) (*core.Result, error) {
+	root, err := idekit.DecodeJSONObject([]byte(out))
+	if err != nil {
+		return nil, fmt.Errorf("could not parse `agy -p /usage` JSON: %w", err)
+	}
+	if status := idekit.Str(root["status"]); status != "" && !strings.EqualFold(status, "SUCCESS") {
+		return nil, fmt.Errorf("agy /usage returned status %q", status)
+	}
+	cmd := idekit.Obj(root["command"])
+	if name := idekit.Str(cmd["name"]); name != "" && name != "usage" {
+		return nil, fmt.Errorf("unexpected agy command %q", name)
+	}
+	data := idekit.Obj(cmd["data"])
+	if data == nil {
+		return nil, fmt.Errorf("agy /usage output missing command.data")
+	}
+	return parseQuotaSummaryMap(data, nil)
+}
+
 // parseQuotaSummary maps RetrieveUserQuotaSummary groups/buckets to limits.
 func parseQuotaSummary(data []byte, status map[string]any) (*core.Result, error) {
 	root, err := idekit.DecodeJSONObject(data)
@@ -297,6 +511,10 @@ func parseQuotaSummary(data []byte, status map[string]any) (*core.Result, error)
 	if payload == nil {
 		payload = root
 	}
+	return parseQuotaSummaryMap(payload, status)
+}
+
+func parseQuotaSummaryMap(payload, status map[string]any) (*core.Result, error) {
 	b := account(status)
 	n := 0
 	for _, g := range idekit.Arr(payload["groups"]) {
@@ -311,10 +529,10 @@ func parseQuotaSummary(data []byte, status map[string]any) (*core.Result, error)
 			if bid == "" || idekit.Bool(bm["disabled"]) {
 				continue
 			}
-			frac, ok := idekit.Num(bm["remainingFraction"])
+			frac, ok := idekit.FirstNum(bm, "remainingFraction", "remaining_fraction")
 			if !ok {
 				rem := idekit.Obj(bm["remaining"])
-				if frac, ok = idekit.Num(rem["remainingFraction"]); !ok && idekit.Str(rem["case"]) == "remainingFraction" {
+				if frac, ok = idekit.FirstNum(rem, "remainingFraction", "remaining_fraction"); !ok && idekit.Str(rem["case"]) == "remainingFraction" {
 					frac, ok = idekit.Num(rem["value"])
 				}
 			}
@@ -329,7 +547,13 @@ func parseQuotaSummary(data []byte, status map[string]any) (*core.Result, error)
 			if win == "" {
 				win = bid
 			}
-			b.Pct(slug(gname)+":"+slug(win), gname+" · "+bname, (1-frac)*100, idekit.TimeP(bm["resetTime"]))
+			var reset *time.Time
+			if rt := bm["resetTime"]; rt != nil {
+				reset = idekit.TimeP(rt)
+			} else if rt := bm["reset_time"]; rt != nil {
+				reset = idekit.TimeP(rt)
+			}
+			b.Pct(slug(gname)+":"+slug(win), gname+" · "+bname, (1-frac)*100, reset)
 			n++
 		}
 	}

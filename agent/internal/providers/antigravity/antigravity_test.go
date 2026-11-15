@@ -2,6 +2,7 @@ package antigravity
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"io"
 	"net"
@@ -18,6 +19,7 @@ import (
 
 	"github.com/arnavprabhu/tally/agent/internal/core"
 	"github.com/arnavprabhu/tally/agent/internal/providers/idekit"
+	_ "modernc.org/sqlite"
 )
 
 func TestParseProcessesAndPorts(t *testing.T) {
@@ -193,5 +195,137 @@ func TestAuthWatchWriterSplitChunks(t *testing.T) {
 	_, _ = w.Write([]byte("required.\n"))
 	if hits.Load() != 1 {
 		t.Fatalf("expected 1 trigger across split writes, got %d", hits.Load())
+	}
+}
+
+func protoTimestamp(sec int64) []byte {
+	return idekit.ProtoAppendVarint(nil, 1, uint64(sec))
+}
+
+func protoGenTurn(model, label, stepUUID, botID, respID string, input, cacheRead, reasoning, output uint64, embeddedTS int64) []byte {
+	var usage []byte
+	usage = idekit.ProtoAppendVarint(usage, 2, input)
+	if cacheRead > 0 {
+		usage = idekit.ProtoAppendVarint(usage, 5, cacheRead)
+	}
+	if botID != "" {
+		usage = idekit.ProtoAppendBytes(usage, 7, []byte(botID))
+	}
+	if reasoning > 0 {
+		usage = idekit.ProtoAppendVarint(usage, 9, reasoning)
+	}
+	usage = idekit.ProtoAppendVarint(usage, 10, output)
+	if respID != "" {
+		usage = idekit.ProtoAppendBytes(usage, 11, []byte(respID))
+	}
+
+	var chat []byte
+	chat = idekit.ProtoAppendBytes(chat, 4, usage)
+	if embeddedTS > 0 {
+		gen := idekit.ProtoAppendBytes(nil, 4, protoTimestamp(embeddedTS))
+		chat = idekit.ProtoAppendBytes(chat, 9, gen)
+	}
+	if model != "" {
+		chat = idekit.ProtoAppendBytes(chat, 19, []byte(model))
+	}
+	if label != "" {
+		chat = idekit.ProtoAppendBytes(chat, 21, []byte(label))
+	}
+
+	var root []byte
+	root = idekit.ProtoAppendBytes(root, 1, chat)
+	if stepUUID != "" {
+		root = idekit.ProtoAppendBytes(root, 4, []byte(stepUUID))
+	}
+	return root
+}
+
+func protoStepMeta(sec int64, botID, stepUUID string) []byte {
+	var b []byte
+	b = idekit.ProtoAppendBytes(b, 1, protoTimestamp(sec))
+	if botID != "" {
+		b = idekit.ProtoAppendBytes(b, 9, idekit.ProtoAppendBytes(nil, 7, []byte(botID)))
+	}
+	if stepUUID != "" {
+		b = idekit.ProtoAppendBytes(b, 12, []byte(stepUUID))
+	}
+	return b
+}
+
+func TestCollectLogsFromConversationDB(t *testing.T) {
+	home := t.TempDir()
+	convDir := filepath.Join(home, ".gemini", "antigravity-cli", "conversations")
+	if err := os.MkdirAll(convDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	// Foreign DB without gen_metadata should be ignored cleanly.
+	foreignPath := filepath.Join(home, ".gemini", "antigravity-cli", "conversation_summaries.db")
+	fdb, err := sql.Open("sqlite", foreignPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = fdb.Exec("CREATE TABLE summaries (id TEXT PRIMARY KEY)")
+	fdb.Close()
+
+	dbPath := filepath.Join(convDir, "sess-1.db")
+	db, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, stmt := range []string{
+		"CREATE TABLE gen_metadata (idx INTEGER PRIMARY KEY, data BLOB)",
+		"CREATE TABLE steps (idx INTEGER PRIMARY KEY, metadata BLOB)",
+		"CREATE TABLE trajectory_metadata_blob (id TEXT PRIMARY KEY, data BLOB)",
+	} {
+		if _, err := db.Exec(stmt); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	tblob := idekit.ProtoAppendBytes(nil, 7, []byte("file:///Users/me/Projects/Tally"))
+	if _, err := db.Exec("INSERT INTO trajectory_metadata_blob (id, data) VALUES ('main', ?)", tblob); err != nil {
+		t.Fatal(err)
+	}
+
+	ts1 := int64(1794690442)
+	ts2 := int64(1794690500)
+	// Row 0: timestamp recovered from steps via botID; Row 1: inherits model via label + embedded ts;
+	// Row 2: duplicate responseID should be deduplicated.
+	_, err = db.Exec("INSERT INTO gen_metadata (idx, data) VALUES (?, ?), (?, ?), (?, ?)",
+		0, protoGenTurn("gemini-3.8-flash", "Gemini 3.8 Flash", "step-1", "bot-1", "resp-1", 1000, 200, 50, 80, 0),
+		1, protoGenTurn("", "Gemini 3.8 Flash", "step-2", "", "resp-2", 500, 0, 10, 40, ts2),
+		2, protoGenTurn("gemini-3.8-flash", "Gemini 3.8 Flash", "step-1", "bot-1", "resp-1", 1000, 200, 50, 80, 0),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec("INSERT INTO steps (idx, metadata) VALUES (?, ?)", 0, protoStepMeta(ts1, "bot-1", "step-1")); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+
+	env := idekit.TestEnv(home, nil, "")
+	env.Since = time.Unix(ts1-10, 0).UTC()
+
+	// Even when quota fails, collect returns local events alongside the quota error.
+	origLP, origFind := listProcesses, findCLI
+	defer func() { listProcesses, findCLI = origLP, origFind }()
+	listProcesses = func(context.Context) (string, error) { return "", nil }
+	findCLI = func(*core.Env) string { return "" }
+
+	res, err := collect(context.Background(), env)
+	if err == nil {
+		t.Fatal("expected quota error when no server or CLI is available")
+	}
+	if res == nil || len(res.Events) != 2 {
+		t.Fatalf("expected 2 deduplicated events, got %+v", res)
+	}
+	e0, e1 := res.Events[0], res.Events[1]
+	if e0.Model != "gemini-3.8-flash" || e0.Project != "Tally" || e0.Time.Unix() != ts1 || e0.Tokens.Total() != 1330 || e0.CostUSD <= 0 {
+		t.Fatalf("unexpected first event: %+v", e0)
+	}
+	if e1.Model != "gemini-3.8-flash" || e1.Time.Unix() != ts2 || e1.DedupeKey != "sess-1:resp-2" {
+		t.Fatalf("unexpected second event: %+v", e1)
 	}
 }

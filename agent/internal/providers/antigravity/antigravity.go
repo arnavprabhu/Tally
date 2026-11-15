@@ -74,10 +74,10 @@ func init() {
 		Meta: core.Info{
 			ID:          id,
 			Name:        "Antigravity",
-			Kinds:       []core.Kind{core.KindLocalAuth},
+			Kinds:       []core.Kind{core.KindLocalLogs, core.KindLocalAuth},
 			DefaultOn:   true,
-			Description: "Antigravity model quota (5-hour / weekly groups) and plan",
-			Docs:        "Reads the local Antigravity language server while the app is running, or falls back to `agy -p /usage --output-format json` (`AGY_CLI_PATH` overrides)",
+			Description: "Antigravity token usage from conversation DBs + model quota groups",
+			Docs:        "Reads ~/.gemini/antigravity*/conversations/*.db for token usage; quota from the local Antigravity language server or `agy -p /usage` (`AGY_CLI_PATH` overrides)",
 		},
 		DetectFn: func(env *core.Env) bool {
 			h := idekit.Home(env)
@@ -190,6 +190,19 @@ func post(ctx context.Context, ep endpoint, path string, body any) ([]byte, erro
 var defaultBody = map[string]any{"metadata": map[string]any{"ideName": "antigravity", "extensionName": "antigravity", "ideVersion": "unknown", "locale": "en"}}
 
 func collect(ctx context.Context, env *core.Env) (*core.Result, error) {
+	events := collectLogs(ctx, env)
+	res, err := collectQuota(ctx, env)
+	if err != nil {
+		if len(events) > 0 {
+			return &core.Result{Events: events}, err
+		}
+		return nil, err
+	}
+	res.Events = events
+	return res, nil
+}
+
+func collectQuota(ctx context.Context, env *core.Env) (*core.Result, error) {
 	var servers []server
 	var psErr error
 	if out, err := listProcesses(ctx); err != nil {

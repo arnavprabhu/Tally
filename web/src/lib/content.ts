@@ -91,7 +91,7 @@ export function homeFaq(providerCount: number, install: string): [string, string
     ],
     [
       "Which AI tools does Tally support?",
-      `${providerCount} providers, detected automatically: coding agents (Claude Code, Codex, Gemini CLI, GitHub Copilot CLI, Grok CLI, Hermes Agent, OpenCode, Kilo, Factory Droid, Pi), IDEs and subscriptions (Cursor, Windsurf, Copilot, Kiro, Augment, Antigravity, ClinePass), and billing APIs (OpenAI, Anthropic, OpenRouter, AWS Bedrock, Azure OpenAI, Vertex AI, DeepSeek, xAI and dozens of gateways).`,
+      `${providerCount} providers, detected automatically: coding agents (Claude Code, Codex, Gemini CLI, GitHub Copilot CLI, Grok CLI, Hermes Agent, OpenCode, Kilo, Factory Droid, Pi, UraionCode), IDEs and subscriptions (Cursor, Windsurf, Copilot, Kiro, Augment, Antigravity, ClinePass), and billing APIs (OpenAI, Anthropic, OpenRouter, AWS Bedrock, Azure OpenAI, Vertex AI, DeepSeek, xAI and dozens of gateways).`,
     ],
     [
       "Does Tally upload my prompts or code?",

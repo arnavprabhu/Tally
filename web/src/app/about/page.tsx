@@ -10,7 +10,7 @@ import { SITE, absUrl, pageSeo } from "@/lib/seo";
 
 const TITLE = "About Tally, the AI usage and cost tracker";
 const DESCRIPTION =
-  "Tally is a free tracker for AI coding tools: tokens, API-equivalent cost, real spend and plan limits for 110 tools across every machine. Here is exactly what it is.";
+  "Tally is a free tracker for AI coding tools: tokens, API-equivalent cost, real spend and plan limits for 111 tools across every machine. Here is exactly what it is.";
 
 export const metadata: Metadata = {
   title: TITLE,

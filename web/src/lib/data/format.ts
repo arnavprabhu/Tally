@@ -112,6 +112,7 @@ const PROVIDER_NAMES: Record<string, string> = {
   factory: "Factory",
   amp: "Amp",
   opencode: "OpenCode",
+  uraioncode: "UraionCode",
   vertexai: "Vertex AI",
   bedrock: "Bedrock",
   mistral: "Mistral",

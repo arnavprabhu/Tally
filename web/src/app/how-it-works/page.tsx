@@ -19,7 +19,7 @@ export const metadata: Metadata = {
 const STEPS: [string, string][] = [
   [
     "Read, never write",
-    "The agent opens each tool's own usage records read-only: JSONL session logs (Claude Code, Codex, Gemini CLI), SQLite databases opened with mode=ro (OpenCode, Hermes Agent, Copilot CLI), and the quota or billing endpoints your existing login or key already reaches. OAuth tokens are never refreshed or written.",
+    "The agent opens each tool's own usage records read-only: JSONL session logs (Claude Code, Codex, Gemini CLI), SQLite databases opened with mode=ro (OpenCode, Hermes Agent, UraionCode, Copilot CLI), and the quota or billing endpoints your existing login or key already reaches. OAuth tokens are never refreshed or written.",
   ],
   [
     "Reduce to numbers",

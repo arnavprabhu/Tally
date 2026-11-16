@@ -14,7 +14,7 @@ export async function generateStaticParams() {
 export default async function Image({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const p = await getProviderDoc(id);
-  if (!p) return ogImage({ eyebrow: "Providers", title: "110 AI tools. One dashboard.", subtitle: "Usage, cost and limits." });
+  if (!p) return ogImage({ eyebrow: "Providers", title: "111 AI tools. One dashboard.", subtitle: "Usage, cost and limits." });
   const things = trackedThings(p);
   return ogImage({
     eyebrow: p.group,

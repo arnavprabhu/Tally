@@ -11,5 +11,6 @@ import (
 	_ "github.com/arnavprabhu/tally/agent/internal/providers/opencodego"
 	_ "github.com/arnavprabhu/tally/agent/internal/providers/pi"
 	_ "github.com/arnavprabhu/tally/agent/internal/providers/qoder"
+	_ "github.com/arnavprabhu/tally/agent/internal/providers/uraioncode"
 	_ "github.com/arnavprabhu/tally/agent/internal/providers/xkiro"
 )

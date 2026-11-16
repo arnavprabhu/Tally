@@ -489,7 +489,7 @@ export const GUIDES: Guide[] = [
     ],
     updated: UPDATED,
     summary:
-      "To track AI spend across all your tools, install the Tally agent on each machine and run tally login. It detects 110 providers automatically, including Claude Code, Codex, Cursor, Gemini CLI, GitHub Copilot and OpenRouter, and syncs tokens, API-equivalent value, real spend and live plan limits into one dashboard. Nothing is enabled unless the tool is found on the machine or you give it a key.",
+      "To track AI spend across all your tools, install the Tally agent on each machine and run tally login. It detects 111 providers automatically, including Claude Code, Codex, Cursor, Gemini CLI, GitHub Copilot and OpenRouter, and syncs tokens, API-equivalent value, real spend and live plan limits into one dashboard. Nothing is enabled unless the tool is found on the machine or you give it a key.",
     sections: [
       {
         id: "sources",
@@ -498,7 +498,7 @@ export const GUIDES: Guide[] = [
           "Tally collects from whatever each tool already exposes, so most tools need no setup at all.",
         ],
         bullets: [
-          "Local logs, token-level and no key needed: Claude Code, Codex, Gemini CLI, GitHub Copilot CLI, Grok CLI, Hermes Agent, OpenCode, Kilo, Factory Droid, Pi, Muse Code and JetBrains AI.",
+          "Local logs, token-level and no key needed: Claude Code, Codex, Gemini CLI, GitHub Copilot CLI, Grok CLI, Hermes Agent, OpenCode, Kilo, Factory Droid, Pi, Muse Code, UraionCode and JetBrains AI.",
           "Plan and quota APIs, from your existing login: Claude, ChatGPT/Codex, Cursor, SuperGrok, Copilot, Antigravity, Augment, Kiro, ClinePass, Hugging Face and more.",
           "Billing APIs, with a key that stays on the machine: OpenAI, Anthropic (Claude Platform), OpenRouter, AWS Bedrock, Azure OpenAI, Mistral, DeepSeek, Groq, Fireworks, DeepInfra and dozens of gateways and resellers.",
         ],
@@ -540,7 +540,7 @@ export const GUIDES: Guide[] = [
     faq: [
       [
         "Which AI tools does Tally support?",
-        "110 providers, including Claude Code, Codex, Cursor, Gemini CLI, GitHub Copilot, OpenRouter, the OpenAI and Anthropic APIs, AWS Bedrock and many gateways. Run tally providers to see the full list and what was detected on your machine.",
+        "111 providers, including Claude Code, Codex, Cursor, Gemini CLI, GitHub Copilot, OpenRouter, the OpenAI and Anthropic APIs, AWS Bedrock and many gateways. Run tally providers to see the full list and what was detected on your machine.",
       ],
       [
         "Do I need API keys for every tool?",

@@ -48,7 +48,7 @@ type HubLabel = (typeof HUB_COLUMNS)[number];
 /** Tally's side of every table, so all pages state the same thing. */
 export const TALLY: Record<HubLabel, string> & Record<string, string> = {
   "Data source": "Reads each tool's local logs plus its quota and billing APIs. No proxy, no SDK.",
-  "Tools covered": "110 providers: coding agents, IDE subscriptions and billing APIs",
+  "Tools covered": "111 providers: coding agents, IDE subscriptions and billing APIs",
   "Plan limits": "Yes: live windows (Claude 5-hour and weekly, Codex, Cursor, Copilot and more) with reset countdowns",
   "Multiple machines": "Yes: one agent per machine, merged into one dashboard without double counting",
   "Where data lives": "Hosted dashboard; only hourly totals are uploaded",
@@ -158,7 +158,7 @@ export const COMPARISONS: Comparison[] = [
     oneLiner: "Open-source Python terminal monitor for Claude Code's 5-hour usage window, with forecasts and warnings.",
     title: "Tally vs Claude Code Usage Monitor compared",
     description:
-      "Claude Code Usage Monitor vs Tally: a live terminal monitor for one Claude Code machine, or one dashboard for every machine and 110 AI tools. Honest comparison.",
+      "Claude Code Usage Monitor vs Tally: a live terminal monitor for one Claude Code machine, or one dashboard for every machine and 111 AI tools. Honest comparison.",
     summary:
       "Claude Code Usage Monitor (claude-monitor) is a free, MIT-licensed Python terminal app focused on Claude Code alone: a live view of the 5-hour window with plan presets (Pro, Max5, Max20 or a custom limit learned from your history), burn-rate forecasts, and official rate_limits captured through Claude Code's statusline. Pick it for a live terminal gauge on one machine. Pick Tally when you want Claude Code plus Codex, Cursor and 100+ other tools, every machine merged in one hosted dashboard, and email or web-push alerts at limit thresholds. Tally requires an account and is not open source.",
     facts: facts(
@@ -283,7 +283,7 @@ export const COMPARISONS: Comparison[] = [
     description:
       "Token Monitor vs Tally: a local desktop widget with self-hosted sync, or a background agent with a hosted dashboard. Tools, limits, machines, privacy compared.",
     summary:
-      "Token Monitor is an MIT-licensed desktop app for Windows, macOS and Linux that shows token usage and AI tool limits for 47+ coding tools in a window, the menu bar, the MacBook notch or the screen edge. It syncs devices through a hub you host yourself (on one of your machines, a Node CLI or a Cloudflare Worker) or iCloud Drive, and has a headless agent for servers. Pick it if you want an on-screen widget, Windows support or a fully self-hosted setup. Pick Tally if you want sync with nothing to host, a web dashboard from any browser, 110 providers including billing APIs, and email or web-push alerts. Tally needs an account and is not open source.",
+      "Token Monitor is an MIT-licensed desktop app for Windows, macOS and Linux that shows token usage and AI tool limits for 47+ coding tools in a window, the menu bar, the MacBook notch or the screen edge. It syncs devices through a hub you host yourself (on one of your machines, a Node CLI or a Cloudflare Worker) or iCloud Drive, and has a headless agent for servers. Pick it if you want an on-screen widget, Windows support or a fully self-hosted setup. Pick Tally if you want sync with nothing to host, a web dashboard from any browser, 111 providers including billing APIs, and email or web-push alerts. Tally needs an account and is not open source.",
     facts: facts(
       {
         "Data source": "Reads each tool's local logs, plus provider limit and balance checks",
@@ -345,7 +345,7 @@ export const COMPARISONS: Comparison[] = [
     description:
       "OpenUsage vs Tally: a local terminal dashboard for quotas and spend, or a hosted dashboard across machines. Data sources, tools, limits and privacy compared.",
     summary:
-      "OpenUsage (openusage.sh) is an MIT-licensed terminal dashboard that auto-detects your AI coding tools and API keys and shows spend, quotas, resets, rate limits, tokens and burn rate in one screen, with tmux and Claude Code statusline integrations and local SQLite history. It runs on macOS, Linux and Windows with no hosted backend. Pick it if you want everything in your terminal on one workstation. Pick Tally if you want several machines and accounts merged in a hosted web dashboard, 110 providers, real spend with subscriptions prorated, and email or web-push alerts. Tally needs an account and is not open source.",
+      "OpenUsage (openusage.sh) is an MIT-licensed terminal dashboard that auto-detects your AI coding tools and API keys and shows spend, quotas, resets, rate limits, tokens and burn rate in one screen, with tmux and Claude Code statusline integrations and local SQLite history. It runs on macOS, Linux and Windows with no hosted backend. Pick it if you want everything in your terminal on one workstation. Pick Tally if you want several machines and accounts merged in a hosted web dashboard, 111 providers, real spend with subscriptions prorated, and email or web-push alerts. Tally needs an account and is not open source.",
     facts: facts(
       {
         "Data source": "Auto-detects local tool data and API keys; optional daemon and hooks for Claude Code, Codex and OpenCode",
@@ -371,7 +371,7 @@ export const COMPARISONS: Comparison[] = [
       "You work on several machines and want one merged view, with per-machine breakdowns.",
       "You want a dashboard you can open from any browser and alerts by email or web push.",
       "You want real spend, with subscriptions prorated per day and billed API dollars, next to API-equivalent value. See [is your AI subscription worth it](/guides/is-your-ai-subscription-worth-it).",
-      "You use providers outside OpenUsage's list; Tally covers 110.",
+      "You use providers outside OpenUsage's list; Tally covers 111.",
     ],
     faq: [
       [
@@ -410,7 +410,7 @@ export const COMPARISONS: Comparison[] = [
     description:
       "AIUsage vs Tally for tracking AI coding usage: a local Node.js dashboard with optional sync, or a hosted dashboard fed by an agent on each machine.",
     summary:
-      "AIUsage is an MIT-licensed Node.js tool that parses the logs of 20+ AI coding tools into a local web dashboard (tokens, cost, sessions, models, projects, tool calls and quota pressure) with no account. Sync between your devices is optional, through GitHub, S3, R2, MinIO or AIUsage Cloud, and an opt-in public leaderboard takes aggregate totals only. Pick it if you want local-first tracking you can sync through storage you own, on Windows too. Pick Tally if you want a background agent that syncs on its own, live plan windows with alerts, billing-API spend and 110 providers. Tally needs an account and is not open source.",
+      "AIUsage is an MIT-licensed Node.js tool that parses the logs of 20+ AI coding tools into a local web dashboard (tokens, cost, sessions, models, projects, tool calls and quota pressure) with no account. Sync between your devices is optional, through GitHub, S3, R2, MinIO or AIUsage Cloud, and an opt-in public leaderboard takes aggregate totals only. Pick it if you want local-first tracking you can sync through storage you own, on Windows too. Pick Tally if you want a background agent that syncs on its own, live plan windows with alerts, billing-API spend and 111 providers. Tally needs an account and is not open source.",
     facts: facts(
       {
         "Data source": "Parses local AI tool logs into a local database (~/.aiusage)",
@@ -659,7 +659,7 @@ export const HUB = {
     "One machine, terminal, no account: [ccusage](/compare/ccusage). Claude Code only, with a live 5-hour gauge: [Claude Code Usage Monitor](/compare/claude-code-usage-monitor).",
     "Local desktop or menu-bar app with deep per-session analysis: [CodeBurn](/compare/codeburn). On-screen widget with self-hosted multi-device sync: [Token Monitor](/compare/token-monitor).",
     "Terminal dashboard for quotas and API rate limits: [OpenUsage](/compare/openusage). Local web dashboard with sync through storage you own: [AIUsage](/compare/aiusage).",
-    "Many machines and accounts in one hosted dashboard, live plan limits with email and web-push alerts, billed API spend, 110 providers: Tally. It is free but needs an account, runs on macOS and Linux, and is not open source.",
+    "Many machines and accounts in one hosted dashboard, live plan limits with email and web-push alerts, billed API spend, 111 providers: Tally. It is free but needs an account, runs on macOS and Linux, and is not open source.",
     "Request logs, traces and evaluations for an LLM app you are building: [Helicone](/compare/helicone) or [Langfuse](/compare/langfuse). A gateway to route and budget a team's API traffic: [LiteLLM](/compare/litellm).",
   ],
   faq: [
@@ -669,7 +669,7 @@ export const HUB = {
     ],
     [
       "How can I monitor Claude Code, Codex and Cursor usage in one place?",
-      "Use a tracker that reads each tool's own logs and quota endpoints. Tally does this for 110 providers across all your machines in one dashboard. CodeBurn, Token Monitor, OpenUsage and AIUsage also cover all three locally.",
+      "Use a tracker that reads each tool's own logs and quota endpoints. Tally does this for 111 providers across all your machines in one dashboard. CodeBurn, Token Monitor, OpenUsage and AIUsage also cover all three locally.",
     ],
     [
       "Which AI usage trackers do not upload my prompts?",

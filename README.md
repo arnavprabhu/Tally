@@ -37,12 +37,12 @@ There are breakdowns by provider, account, model, project and machine.
 
 ## Supported tools
 
-**110 providers.** The agent detects them automatically. Nothing is enabled unless it is
+**111 providers.** The agent detects them automatically. Nothing is enabled unless it is
 found on the machine or you give it a key.
 
 - **Local logs** (token-level usage, no key needed): Claude Code, Codex, Gemini CLI,
   GitHub Copilot CLI, Grok CLI, Hermes Agent, OpenCode / OpenCode Go, Kilo, Factory Droid,
-  Pi, Muse Code, JetBrains AI.
+  Pi, Muse Code, UraionCode, JetBrains AI.
 - **Plan and quota APIs** (from your existing login): Claude, ChatGPT/Codex, Cursor,
   SuperGrok, Copilot, Antigravity, Augment, Kiro, ClinePass, Hugging Face and more.
 - **Billing APIs** (with a key, which stays on the machine): OpenAI, Anthropic (Claude

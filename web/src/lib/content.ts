@@ -16,7 +16,7 @@ export const COMMANDS: [string, string][] = [
   ["tally logout", "Forget the device token on this machine."],
   ["tally status", "Server, device, last sync and detected providers."],
   ["tally sync [--dry-run] [--provider id]", "Collect and upload once. --dry-run prints the exact JSON payload instead."],
-  ["tally daemon", "Sync in a loop (default every 300s, jittered, exponential backoff)."],
+  ["tally daemon", "Sync in a loop (default hourly, a couple of minutes past the hour, exponential backoff)."],
   [
     "tally service install | uninstall | status",
     "The installer sets this up for you. Runs the daemon via launchd (macOS), a systemd unit (Linux) or an @reboot cron entry where systemd is unavailable. It idles until you log in.",

@@ -242,3 +242,24 @@ func TestCheckVerificationURL(t *testing.T) {
 		}
 	}
 }
+
+func TestUntilNextSlotAlignsMachines(t *testing.T) {
+	hour := time.Hour
+	base := time.Date(2026, 11, 22, 10, 0, 0, 0, time.UTC)
+	for _, start := range []time.Duration{0, 90 * time.Second, 13 * time.Minute, 59 * time.Minute} {
+		now := base.Add(start)
+		at := now.Add(untilNextSlot(now, hour))
+		lo := base.Add(2 * time.Minute)
+		if start > 90*time.Second {
+			lo = lo.Add(hour)
+		}
+		if at.Before(lo) || !at.Before(lo.Add(time.Minute)) {
+			t.Errorf("start +%v: next sync at %v, want within a minute of %v", start, at.Format(time.TimeOnly), lo.Format(time.TimeOnly))
+		}
+	}
+	// Short intervals keep the offset and spread inside the interval.
+	now := base.Add(17 * time.Second)
+	if d := untilNextSlot(now, 5*time.Minute); d < 30*time.Second || d > 6*time.Minute {
+		t.Errorf("5m interval: wait %v", d)
+	}
+}

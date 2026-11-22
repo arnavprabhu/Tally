@@ -83,7 +83,7 @@ export const GUIDES: Guide[] = [
         id: "machines",
         heading: "Combine usage from several machines",
         paragraphs: [
-          "Run the same two commands on every laptop, desktop, server or VM where you use Claude Code. Each machine uploads absolute totals per machine, provider, account, model, project and hour, so retries and several machines never double count. The daemon syncs every five minutes and updates itself once a day from a signed release.",
+          "Run the same two commands on every laptop, desktop, server or VM where you use Claude Code. Each machine uploads absolute totals per machine, provider, account, model, project and hour, so retries and several machines never double count. The daemon syncs once an hour and updates itself once a day from a signed release.",
           "The dashboard can show today, 7 days, 30 days, this month, all time or a custom range, with breakdowns by provider, account, model, project and machine. You can export a CSV of everything you have uploaded.",
         ],
         bullets: [
@@ -162,14 +162,14 @@ export const GUIDES: Guide[] = [
           "Install the agent and link the machine. Usage tracking works right away; limits need read access to the Claude Code credentials. On Linux the agent reads ~/.claude/.credentials.json automatically. On macOS Claude Code keeps its token in the Keychain, and the background service never triggers a Keychain prompt on its own. Opt in once with the command below and click Always Allow on the one-time prompt, or run tally sync in a terminal, which may read it interactively.",
           "The agent only reads the token. It never refreshes or writes it, so it cannot interfere with Claude Code. If the token has expired, limits are skipped until Claude Code refreshes it the next time you use it.",
         ],
-        code: `${INSTALL}\n# macOS only: allow the background service to read Claude Code's Keychain item\ntally providers set claude keychain=1\ntally sync              # one sync now; the service repeats every 5 minutes`,
+        code: `${INSTALL}\n# macOS only: allow the background service to read Claude Code's Keychain item\ntally providers set claude keychain=1\ntally sync              # one sync now; the service repeats hourly`,
       },
       {
         id: "countdowns",
         heading: "Read the reset countdowns",
         paragraphs: [
           "Each window appears on the dashboard as a meter with the percent used and a countdown to the reset, for example a weekly window at 38% that resets in 3 days 4 hours. The Limits page lists every window across all your providers and accounts with a short history, and the dashboard keeps 30 days of limit history. If you use more than one Claude account, each one has its own windows.",
-          "Because the agent syncs every five minutes, the meter stays close to what Claude reports. Limits are a snapshot of the latest state, so running the agent on several machines with the same account still shows one set of windows for that account. More on windows in the [plan limits docs](/docs#limits).",
+          "The agent syncs once an hour, so the meter can trail what Claude reports by up to an hour; run tally sync to refresh it now. Limits are a snapshot of the latest state, so running the agent on several machines with the same account still shows one set of windows for that account. More on windows in the [plan limits docs](/docs#limits).",
         ],
       },
       {
@@ -507,7 +507,7 @@ export const GUIDES: Guide[] = [
         id: "setup",
         heading: "Set it up on every machine",
         paragraphs: [
-          "Run the installer and tally login on each laptop, server or VM. The background service syncs every five minutes, starts at login or boot, and updates itself once a day from a release signed with the maintainer's offline key. Then list what was found and add keys for any pay-per-token accounts.",
+          "Run the installer and tally login on each laptop, server or VM. The background service syncs once an hour, starts at login or boot, and updates itself once a day from a release signed with the maintainer's offline key. Then list what was found and add keys for any pay-per-token accounts.",
         ],
         code: `${INSTALL}\ntally providers                 # every provider, detected and enabled\ntally keys set openrouter       # add a key; stored locally, mode 0600\ntally providers enable bedrock  # some providers are off by default\ntally status                    # service, last sync, providers`,
       },
@@ -579,7 +579,7 @@ export const GUIDES: Guide[] = [
     ],
     updated: UPDATED,
     summary:
-      "To get alerts before you hit a Cursor, Codex or Claude plan limit, install Tally on the machine where you use those tools, run tally login, and create a Plan limit rule on the Alerts page. The agent reports every limit window's percent used every five minutes, and Tally sends an email, a web push or both the first time a window crosses each threshold you set, such as 50%, 80% and 100%, once per reset.",
+      "To get alerts before you hit a Cursor, Codex or Claude plan limit, install Tally on the machine where you use those tools, run tally login, and create a Plan limit rule on the Alerts page. The agent reports every limit window's percent used once an hour, and Tally sends an email, a web push or both the first time a window crosses each threshold you set, such as 50%, 80% and 100%, once per reset.",
     sections: [
       {
         id: "windows",
@@ -602,7 +602,7 @@ export const GUIDES: Guide[] = [
           "Install the agent and link the machine. Codex and Cursor limits work with no setup when the tool is signed in. For Claude on macOS, the login token lives in the Keychain, so opt in once with tally providers set claude keychain=1; on Linux it is read automatically. Details are in [check Claude Code usage limits](/guides/claude-code-usage-limits), [track Codex usage and limits](/guides/track-codex-usage-limits) and [track Cursor usage](/guides/track-cursor-usage).",
           "Then open the Alerts page in the dashboard and create a rule with the type Plan limit. Choose what it applies to: everything, one provider, one account or one machine. Pick a window, for example Weekly or 5-hour session, or leave it on Any window to watch them all. Enter the thresholds as a comma list; the default is 50, 80, 100. Tick email, push or both, and save.",
         ],
-        code: `${INSTALL}\ntally providers set claude keychain=1   # macOS only, for Claude limits\ntally sync                              # first sync now; then every 5 minutes`,
+        code: `${INSTALL}\ntally providers set claude keychain=1   # macOS only, for Claude limits\ntally sync                              # first sync now; then hourly`,
       },
       {
         id: "firing",
@@ -645,7 +645,7 @@ export const GUIDES: Guide[] = [
       ],
       [
         "How quickly do limit alerts arrive?",
-        "Alerts are checked every time a machine syncs, and the agent syncs every five minutes, so an alert usually arrives within minutes of a window crossing a threshold.",
+        "Alerts are checked every time a machine syncs, and the agent syncs once an hour, so an alert arrives within an hour of a window crossing a threshold.",
       ],
       [
         "Can I get alerts on spend as well as limits?",
@@ -678,7 +678,7 @@ export const GUIDES: Guide[] = [
         heading: "Install the agent on every machine",
         paragraphs: [
           "Run the same two commands on each laptop, desktop, server or VM. The installer puts a single static binary in ~/.local/bin without root and sets up a background service: a launchd LaunchAgent on macOS, a systemd user unit on Linux with lingering turned on when allowed so it runs at boot, a system unit for root, or an @reboot cron entry where systemd is not available.",
-          "tally login uses a device code. On a headless server, run it over SSH and open the printed link on any device where you are signed in to Tally, then approve the code. Each approved machine appears on the Machines page and starts syncing every five minutes.",
+          "tally login uses a device code. On a headless server, run it over SSH and open the printed link on any device where you are signed in to Tally, then approve the code. Each approved machine appears on the Machines page and starts syncing once an hour.",
         ],
         code: `${INSTALL}\ntally status       # account, service, last sync, detected providers\ntally providers    # what this machine can collect`,
       },

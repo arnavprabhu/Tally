@@ -100,7 +100,7 @@ async function DeviceInner({ searchParams }: { searchParams: PageProps<"/device"
         </p>
         <div className="cmd mb-6">
           <span className="opacity-60">$ </span>tally status{"\n"}
-          <span className="opacity-60"># the background service syncs every 5 minutes and updates itself daily</span>
+          <span className="opacity-60"># the background service syncs hourly and updates itself daily</span>
         </div>
         <Link href="/dashboard" className="btn">
           Open dashboard →

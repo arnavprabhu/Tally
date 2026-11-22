@@ -13,8 +13,9 @@ import (
 	"strings"
 )
 
-// DefaultSyncInterval is used when neither config nor server specify one.
-const DefaultSyncInterval = 300
+// DefaultSyncInterval is used when neither config nor server specify one. Hourly, because
+// usage is uploaded as hourly totals and every sync wakes the server's database.
+const DefaultSyncInterval = 3600
 
 // ProviderConfig is the per-provider config block.
 type ProviderConfig struct {

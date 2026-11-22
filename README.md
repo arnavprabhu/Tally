@@ -82,7 +82,8 @@ Account ids are hashed before upload. You can inspect every byte with
 ```
 
 - **Agent** (`agent/`, Go, a single static binary for macOS and Linux). The daemon syncs
-  every 5 minutes. Uploads are idempotent absolute totals per
+  hourly, a couple of minutes past the hour on every machine, so the database wakes once
+  an hour for the whole fleet. Uploads are idempotent absolute totals per
   (machine, provider, account, model, project, hour), so retries and several machines
   never double count.
 - **Web** (`web/`, Next.js 16 App Router with TypeScript and Tailwind v4, Drizzle on Neon

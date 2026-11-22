@@ -8,7 +8,7 @@ export async function GET(req: Request) {
   const interval = Number(process.env.TALLY_SYNC_INTERVAL_SECONDS);
   return Response.json(
     {
-      sync_interval_seconds: Number.isFinite(interval) && interval >= 60 ? Math.floor(interval) : 300,
+      sync_interval_seconds: Number.isFinite(interval) && interval >= 60 ? Math.floor(interval) : 3600,
       min_agent_version: process.env.TALLY_MIN_AGENT_VERSION || "0.1.0",
       pricing_version: pricing?.version ?? "",
       device_id: a.device.id,

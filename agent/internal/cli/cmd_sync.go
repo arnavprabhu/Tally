@@ -140,8 +140,9 @@ func cmdDaemon(b Build, args []string) error {
 	fc := cache.Open(cachePath(st), b.Version) // shared across iterations
 	failures := 0
 	serverInterval := 0
+	var configFetchedAt time.Time
 	loggedOutNoted := false
-	for iter := 0; ; iter++ {
+	for {
 		rotateLog(st.Path("agent.log"))
 		stamp := configStamp() // taken before reading, so edits made mid-sync still wake us
 		cfg, err := loadConfig()
@@ -161,7 +162,8 @@ func cmdDaemon(b Build, args []string) error {
 			failures = 0
 		} else {
 			loggedOutNoted = false
-			if iter%12 == 0 {
+			if time.Since(configFetchedAt) >= agentConfigEvery {
+				configFetchedAt = time.Now()
 				if ac := fetchAgentConfig(ctx, b, cfg); ac != nil {
 					serverInterval = ac.SyncIntervalSeconds
 					if ac.MinAgentVersion != "" && versionLess(b.Version, ac.MinAgentVersion) {
@@ -174,6 +176,7 @@ func cmdDaemon(b Build, args []string) error {
 			switch {
 			case err == nil:
 				failures = 0
+				wait = untilNextSlot(time.Now(), wait)
 			case errors.Is(err, context.Canceled):
 				logger.Printf("stopping")
 				return nil
@@ -184,13 +187,12 @@ func cmdDaemon(b Build, args []string) error {
 			default:
 				logger.Printf("sync failed: %v", err)
 				failures++
-				wait = backoff(failures, wait)
+				wait = jitter(backoff(failures, wait))
 			}
 		}
 		if *once {
 			return nil
 		}
-		wait = jitter(wait)
 		// Sleep, but wake as soon as the config changes (login, logout, re-link after a
 		// rejected token, settings) so a fresh login syncs within seconds.
 		if woke := sleepUntilConfigChange(ctx, stamp, wait); woke {
@@ -304,6 +306,28 @@ func backoff(failures int, base time.Duration) time.Duration {
 		d = base
 	}
 	return d
+}
+
+// agentConfigEvery is how often the daemon re-reads /api/agent/config (sync interval,
+// minimum version). It rides along with a sync, so it never wakes the database on its own.
+const agentConfigEvery = time.Hour
+
+// untilNextSlot returns how long to wait for the next sync slot. Slots sit on fixed
+// wall-clock boundaries (multiples of interval in UTC, plus a small offset),
+// so every machine syncs within the same minute and the server's database wakes once per
+// interval for the whole fleet instead of once per machine. The offset lets the hour that
+// just ended close first; the spread keeps machines from hitting the server in lockstep.
+func untilNextSlot(now time.Time, interval time.Duration) time.Duration {
+	offset := min(2*time.Minute, interval/4)
+	spread := min(time.Minute, interval/10)
+	next := now.Truncate(interval).Add(offset)
+	for next.Sub(now) < 30*time.Second {
+		next = next.Add(interval)
+	}
+	if spread > 0 {
+		next = next.Add(time.Duration(rand.Int64N(int64(spread))))
+	}
+	return next.Sub(now)
 }
 
 func jitter(d time.Duration) time.Duration {

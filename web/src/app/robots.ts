@@ -27,6 +27,8 @@ const AI_AGENTS = [
 ];
 
 export default function robots(): MetadataRoute.Robots {
+  // The staging Worker is a test copy: keep every crawler out.
+  if (process.env.TALLY_ENV === "staging") return { rules: [{ userAgent: "*", disallow: "/" }] };
   return {
     rules: [
       { userAgent: "*", allow: ["/", ...PUBLIC_API], disallow: PRIVATE },

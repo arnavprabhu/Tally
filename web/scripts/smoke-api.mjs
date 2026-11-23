@@ -55,10 +55,18 @@ step("health");
 if (!cookie) {
   step("sign up throwaway user (dev email+password)");
   const email = `smoke+${Date.now()}@example.test`;
-  const r = await call("POST", "/api/auth/sign-up/email", {
-    body: { email, password: `pw-${Math.random().toString(36).slice(2)}-Aa1!`, name: "Smoke Test" },
-    headers: { Origin: BASE },
-  });
+  const password = `pw-${Math.random().toString(36).slice(2)}-Aa1!`;
+  let r;
+  for (let attempt = 1; ; attempt++) {
+    r = await call("POST", "/api/auth/sign-up/email", { body: { email, password, name: "Smoke Test" }, headers: { Origin: BASE } });
+    // Workers Free: error 1102 when a request exceeds the CPU limit (password hashing). Retry, reported.
+    if (r.status === 503 && /1102/.test(r.text) && attempt < 4) {
+      console.log(`  ! sign-up hit Cloudflare error 1102 (CPU limit), retry ${attempt}`);
+      await new Promise((res) => setTimeout(res, 3000));
+      continue;
+    }
+    break;
+  }
   assert.ok(r.status === 200, `sign-up failed ${r.status}: ${r.text.slice(0, 300)}`);
   absorbCookies(r.res);
   if (!cookie.includes("session_token") && process.env.SMOKE_DEV_LOG) {
@@ -69,7 +77,7 @@ if (!cookie) {
     for (let i = 0; i < 20 && !link; i++) {
       const log = readFileSync(process.env.SMOKE_DEV_LOG, "utf8");
       const at = log.lastIndexOf(`to=${email}`);
-      link = at >= 0 ? /(https?:\/\/\S+\/api\/auth\/verify-email\?\S+)/.exec(log.slice(at))?.[1] : undefined;
+      link = at >= 0 ? /(https?:\/\/[^\s"\\]+\/api\/auth\/verify-email\?[^\s"\\]+)/.exec(log.slice(at))?.[1] : undefined;
       if (!link) await new Promise((r) => setTimeout(r, 250));
     }
     assert.ok(link, "verification link not found in SMOKE_DEV_LOG");

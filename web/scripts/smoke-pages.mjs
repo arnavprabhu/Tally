@@ -3,7 +3,7 @@
 // metadata routes, OG images and static files. Run against a dev server or a staging Worker:
 //
 //   BASE_URL=http://localhost:3000 SMOKE_DEV_LOG=/path/dev.log node scripts/smoke-pages.mjs
-//   BASE_URL=https://tally-staging.<sub>.workers.dev SMOKE_COOKIE='…session_token=…' node scripts/smoke-pages.mjs
+//   BASE_URL=https://tally-staging.<sub>.workers.dev SMOKE_DEV_LOG=tail.log SMOKE_DELAY_MS=1000 node scripts/smoke-pages.mjs
 //
 // Without a session (no SMOKE_COOKIE / SMOKE_DEV_LOG) the dashboard pages are only checked for
 // the login redirect. Never signs up against production.
@@ -13,9 +13,14 @@ import { readFileSync } from "node:fs";
 const BASE = (process.env.BASE_URL || "http://localhost:3000").replace(/\/+$/, "");
 let cookie = process.env.SMOKE_COOKIE || "";
 const failures = [];
+let cpuLimitHits = 0;
 const timings = [];
 
+// SMOKE_DELAY_MS paces requests (Workers Free enforces its CPU limit harder under bursts).
+const DELAY = Number(process.env.SMOKE_DELAY_MS || 0);
+
 async function get(path, { useCookie = false } = {}) {
+  if (DELAY) await new Promise((res) => setTimeout(res, DELAY));
   const t = Date.now();
   const res = await fetch(BASE + path, {
     headers: { ...(useCookie && cookie ? { Cookie: cookie } : {}), "User-Agent": "tally-smoke-pages" },
@@ -36,17 +41,34 @@ function check(path, cond, msg) {
 
 async function signUp() {
   const email = `smoke+${Date.now()}@example.test`;
-  const r = await fetch(`${BASE}/api/auth/sign-up/email`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", Origin: BASE },
-    body: JSON.stringify({ email, password: `pw-${Math.random().toString(36).slice(2)}-Aa1!`, name: "Smoke Pages" }),
-  });
-  assert.equal(r.status, 200, `sign-up ${r.status}`);
+  const password = `pw-${Math.random().toString(36).slice(2)}-Aa1!`;
+  let r;
+  for (let attempt = 1; ; attempt++) {
+    r = await fetch(`${BASE}/api/auth/sign-up/email`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Origin: BASE },
+      body: JSON.stringify({ email, password, name: "Smoke Pages" }),
+    });
+    // Workers Free kills requests over its CPU limit with error 1102 (password hashing is the
+    // heaviest request). Retry, but report it: it is a real failure mode on the Free plan.
+    if (r.status === 503 && attempt < 4 && /1102/.test(await r.clone().text())) {
+      console.log(`  ! sign-up hit Cloudflare error 1102 (CPU limit), retry ${attempt}`);
+      cpuLimitHits++;
+      await new Promise((res) => setTimeout(res, 3000));
+      continue;
+    }
+    break;
+  }
+  if (r.status !== 200) {
+    const body = await r.text();
+    const code = /error code: (\d+)|Error (\d{4})/i.exec(body);
+    throw new Error(`sign-up ${r.status}${code ? ` (Cloudflare error ${code[1] ?? code[2]})` : ""}: ${body.slice(0, 160).replace(/\s+/g, " ")}`);
+  }
   let link;
   for (let i = 0; i < 20 && !link; i++) {
     const log = readFileSync(process.env.SMOKE_DEV_LOG, "utf8");
     const at = log.lastIndexOf(`to=${email}`);
-    link = at >= 0 ? /(https?:\/\/\S+\/api\/auth\/verify-email\?\S+)/.exec(log.slice(at))?.[1] : undefined;
+    link = at >= 0 ? /(https?:\/\/[^\s"\\]+\/api\/auth\/verify-email\?[^\s"\\]+)/.exec(log.slice(at))?.[1] : undefined;
     if (!link) await new Promise((res) => setTimeout(res, 250));
   }
   assert.ok(link, "verification link not in SMOKE_DEV_LOG");
@@ -113,6 +135,7 @@ if (cookie) {
 } else console.log("  (no session: signed-in pages skipped)");
 
 const slow = timings.sort((a, b) => b.ms - a.ms).slice(0, 5);
+if (cpuLimitHits) console.log(`\n! ${cpuLimitHits} request(s) hit Cloudflare error 1102 (Workers Free CPU limit)`);
 console.log("\nslowest:", slow.map((t) => `${t.path} ${t.ms}ms`).join(", "));
 if (failures.length) {
   console.log(`\n${failures.length} FAILED:\n- ${failures.join("\n- ")}`);

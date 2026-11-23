@@ -4,6 +4,7 @@
 //
 //   BASE_URL=http://localhost:3101 node scripts/smoke-api.mjs
 //   (optional) SMOKE_COOKIE='better-auth.session_token=…'  to reuse an existing session instead of signing up
+//   (optional) SMOKE_DEV_LOG=path/to/dev.log  dev-server log to read the verification email link from
 import assert from "node:assert/strict";
 
 const BASE = (process.env.BASE_URL || "http://localhost:3101").replace(/\/+$/, "");
@@ -60,7 +61,24 @@ if (!cookie) {
   });
   assert.ok(r.status === 200, `sign-up failed ${r.status}: ${r.text.slice(0, 300)}`);
   absorbCookies(r.res);
-  assert.ok(cookie.includes("session_token"), "no session cookie returned");
+  if (!cookie.includes("session_token") && process.env.SMOKE_DEV_LOG) {
+    // Email verification is required: follow the link the dev server logged (no RESEND_API_KEY
+    // → emails go to the console), exactly like clicking it. Verification auto-signs-in.
+    const { readFileSync } = await import("node:fs");
+    let link;
+    for (let i = 0; i < 20 && !link; i++) {
+      const log = readFileSync(process.env.SMOKE_DEV_LOG, "utf8");
+      const at = log.lastIndexOf(`to=${email}`);
+      link = at >= 0 ? /(https?:\/\/\S+\/api\/auth\/verify-email\?\S+)/.exec(log.slice(at))?.[1] : undefined;
+      if (!link) await new Promise((r) => setTimeout(r, 250));
+    }
+    assert.ok(link, "verification link not found in SMOKE_DEV_LOG");
+    const v = await call("GET", new URL(link).pathname + new URL(link).search);
+    assert.ok(v.status >= 200 && v.status < 400, `verify-email ${v.status}`);
+    absorbCookies(v.res);
+    ok("verified email via the logged link");
+  }
+  assert.ok(cookie.includes("session_token"), "no session cookie returned (set SMOKE_DEV_LOG to the dev server log)");
   ok(`signed up ${email}`);
 }
 

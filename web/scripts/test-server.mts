@@ -1,13 +1,16 @@
 // Tests for web/src/lib/server/**.
-//   Unit (no DB):        pnpm dlx tsx --test scripts/test-server.mts
-//   + DB integration:    TALLY_DB_TESTS=1 pnpm dlx tsx --test scripts/test-server.mts
-// DB tests run against DATABASE_URL from .env.local, create a throwaway user and delete it (cascade) at the end.
-import { test } from "node:test";
+//   pnpm test:server   (= tsx --import ./scripts/cf-stub/register.mjs --test scripts/test-server.mts)
+// DB tests run against an in-memory local D1 (Miniflare) with migrations/ applied; set
+// TALLY_DB_TESTS=0 to skip them. They create a throwaway user and delete it (cascade) at the end.
+import { after, test } from "node:test";
 import assert from "node:assert/strict";
-import { config } from "dotenv";
+import { startLocalD1 } from "./d1-local.mts";
 
-config({ path: ".env.local", quiet: true });
-if (!process.env.DATABASE_URL) process.env.DATABASE_URL = "postgres://u:p@localhost/none"; // unit tests only
+const dbTests = process.env.TALLY_DB_TESTS !== "0";
+if (dbTests) {
+  const local = await startLocalD1();
+  after(() => local.dispose());
+}
 
 const tokens = await import("../src/lib/server/tokens");
 const time = await import("../src/lib/server/time");
@@ -91,8 +94,6 @@ test("csv escaping", () => {
   assert.equal(csv.toCsv(["a", "b"], [[1, null]]), "a,b\r\n1,\r\n");
 });
 
-const dbTests = process.env.TALLY_DB_TESTS === "1";
-
 test("DB integration: device flow, ingest, spend, alerts, csv", { skip: !dbTests }, async () => {
   const { sql } = await import("drizzle-orm");
   const { queryRows } = await import("../src/lib/server/db-util");
@@ -122,7 +123,7 @@ test("DB integration: device flow, ingest, spend, alerts, csv", { skip: !dbTests
       sql`SELECT token_plain, status FROM device_codes WHERE device_code = ${s.deviceCode}`,
     );
     assert.deepEqual(stored[0], { token_plain: null, status: "consumed" });
-    const dev = await queryRows<{ token_hash: string }>(sql`SELECT token_hash FROM devices WHERE id = ${ap.deviceId}::uuid`);
+    const dev = await queryRows<{ token_hash: string }>(sql`SELECT token_hash FROM devices WHERE id = ${ap.deviceId}`);
     assert.equal(dev[0]!.token_hash, tokens.sha256Hex(p.token));
     const s2 = await flow.startDeviceCode({});
     assert.deepEqual(await flow.denyDeviceCode(userId, s2.userCode), { ok: true });
@@ -159,7 +160,7 @@ test("DB integration: device flow, ingest, spend, alerts, csv", { skip: !dbTests
     await ingest.applyIngest(userId, ap.deviceId, parsed.data);
     console.log(`    ingest of ${parsed.data.usage.length} rows: ${t1 - t0}ms (repeat ${Date.now() - t1}ms)`);
     const cnt = await queryRows<{ n: string; cost: string }>(
-      sql`SELECT count(*)::text AS n, sum(cost_usd)::text AS cost FROM usage_hourly WHERE user_id = ${userId}`,
+      sql`SELECT count(*) AS n, sum(cost_usd) AS cost FROM usage_hourly WHERE user_id = ${userId}`,
     );
     assert.equal(Number(cnt[0]!.n), parsed.data.usage.length);
     const hist = await queryRows(sql`SELECT 1 FROM limit_history WHERE user_id = ${userId}`);
@@ -170,7 +171,7 @@ test("DB integration: device flow, ingest, spend, alerts, csv", { skip: !dbTests
     assert.deepEqual(accs.map((a) => a.label), ["me@x.com", "OpenAI (unknown account)"]);
 
     // user_edited is respected
-    await queryRows(sql`UPDATE provider_accounts SET label = 'Mine', plan_monthly_usd = 100, user_edited = true WHERE user_id = ${userId} AND provider = 'claude'`);
+    await queryRows(sql`UPDATE provider_accounts SET label = 'Mine', plan_monthly_usd = 100, user_edited = 1 WHERE user_id = ${userId} AND provider = 'claude'`);
     await ingest.applyIngest(userId, ap.deviceId, { ...parsed.data, usage: [], limits: [] });
     const edited = await queryRows<{ label: string; plan_monthly_usd: string }>(
       sql`SELECT label, plan_monthly_usd FROM provider_accounts WHERE user_id = ${userId} AND provider = 'claude'`,
@@ -197,9 +198,9 @@ test("DB integration: device flow, ingest, spend, alerts, csv", { skip: !dbTests
 
     // alerts
     await queryRows(sql`INSERT INTO alert_rules (user_id, kind, name, scope, period, amount_usd, cost_basis, threshold_pct, channels)
-      VALUES (${userId}, 'spend', 'Test budget', 'all', 'month', 10, 'api_equiv', '{50,80,100}', '{}')`);
+      VALUES (${userId}, 'spend', 'Test budget', 'all', 'month', 10, 'api_equiv', '[50,80,100]', '[]')`);
     await queryRows(sql`INSERT INTO alert_rules (user_id, kind, name, scope, scope_value, "window", threshold_pct, channels)
-      VALUES (${userId}, 'limit', '', 'provider', 'claude', 'session', '{80,95}', '{email,push}')`);
+      VALUES (${userId}, 'limit', '', 'provider', 'claude', 'session', '[80,95]', '["email","push"]')`);
     const fired = await alerts.evaluateAlerts(userId);
     const kinds = fired.map((f) => f.threshold).sort((a, b) => a - b);
     assert.deepEqual(kinds, [50, 80, 80, 100], JSON.stringify(fired)); // spend 50/80/100 + limit 85.5% ≥ 80
@@ -215,8 +216,64 @@ test("DB integration: device flow, ingest, spend, alerts, csv", { skip: !dbTests
     const out = await csv.buildUsageCsv(userId, { from, to, group: "day", timezone: "UTC" });
     assert.ok(out.rows > 0);
     assert.ok(out.csv.startsWith("period_start,device,provider,account"));
+    const outH = await csv.buildUsageCsv(userId, { from, to, group: "hour", timezone: "UTC" });
+    assert.match(outH.csv.split("\n")[1] ?? "", /^\d{4}-\d{2}-\d{2}T\d{2}:00:00Z,/);
+    const outM = await csv.buildUsageCsv(userId, { from, to, group: "month", timezone: "Asia/Kolkata" });
+    assert.match(outM.csv.split("\n")[1] ?? "", /^\d{4}-\d{2},/);
+
+    // dashboard pages: overview + models totals agree with the spend math
+    const { getOverview } = await import("../src/lib/data/overview");
+    const { getModelStats } = await import("../src/lib/data/models");
+    const { resolvePeriod } = await import("../src/lib/data/period");
+    for (const tz of ["UTC", "America/Chicago", "Asia/Kolkata"]) {
+      for (const key of ["today", "7d"]) {
+        const period = resolvePeriod({ p: key }, tz, new Date());
+        const ov = await getOverview(userId, period, tz, "api");
+        assert.ok(ov.hasAnyUsage);
+        if (key === "7d") assert.ok(Math.abs(ov.totals.apiUsd - 50) < 1e-6, `${tz} ${key} ${ov.totals.apiUsd}`);
+        const chartSum = ov.chart.values.flat().reduce((a, b) => a + b, 0);
+        const inRange = ov.byProvider.reduce((a, b) => a + b.apiUsd, 0);
+        assert.ok(Math.abs(chartSum - inRange) < 1e-6, `chart ${chartSum} vs providers ${inRange} (${tz} ${key})`);
+        if (key === "7d") assert.equal(ov.byModel.length, 101, "top 100 models + one folded 'other' row");
+        const ms = await getModelStats(userId, period, tz, "api", "model");
+        // The models table is capped at 400 (model, tool) rows (MAX_ROWS); its totals cover those rows.
+        assert.ok(ms.rows.length <= 400 && ms.totals.apiUsd <= inRange + 1e-6, `models ${ms.totals.apiUsd} vs ${inRange}`);
+        const chartTotal = ms.chart.series.reduce((a, x) => a + x.total, 0);
+        assert.ok(Math.abs(chartTotal - inRange) < 1e-6, `models chart ${chartTotal} vs ${inRange}`);
+      }
+    }
+
+    // device poll race: two concurrent polls of one approved code mint exactly one token
+    const s3 = await flow.startDeviceCode({ hostname: "test-host" });
+    assert.ok((await flow.approveDeviceCode(userId, s3.userCode)).ok);
+    const polls = await Promise.all([flow.pollDeviceCode(s3.deviceCode), flow.pollDeviceCode(s3.deviceCode)]);
+    assert.deepEqual(polls.map((x) => x.status).sort(), [200, 410]);
   } finally {
     await queryRows(sql`DELETE FROM device_codes WHERE user_id = ${userId} OR (hostname = 'test-host' AND user_id IS NULL)`);
     await queryRows(sql`DELETE FROM "user" WHERE id = ${userId}`);
+  }
+});
+
+test("localTime: SQLite local-day/hour bucketing matches Intl across DST", { skip: !dbTests }, async () => {
+  const { sql } = await import("drizzle-orm");
+  const { queryRows } = await import("../src/lib/server/db-util");
+  const { localTime } = await import("../src/lib/server/sql");
+  const zones = ["UTC", "America/Chicago", "Europe/London", "Australia/Lord_Howe", "Asia/Kolkata", "America/Santiago", "Pacific/Chatham"];
+  const from = new Date("2026-01-01T00:00:00Z");
+  const to = new Date("2027-01-01T00:00:00Z");
+  // Every UTC hour of a year, in one VALUES-free query via a recursive CTE.
+  for (const tz of zones) {
+    const rows = await queryRows<{ h: number; d: string; hr: string }>(sql`
+      WITH RECURSIVE hours(h) AS (SELECT ${from.getTime()} UNION ALL SELECT h + 3600000 FROM hours WHERE h + 3600000 < ${to.getTime()})
+      SELECT h, ${localTime(sql`h`, tz, from, to, "day")} AS d, ${localTime(sql`h`, tz, from, to, "hour")} AS hr FROM hours`);
+    assert.equal(rows.length, 365 * 24);
+    for (const r of rows) {
+      const date = new Date(Number(r.h));
+      const p = time.localParts(date, tz);
+      const pad = (n: number) => String(n).padStart(2, "0");
+      const wantDay = `${p.year}-${pad(p.month)}-${pad(p.day)}`;
+      assert.equal(r.d, wantDay, `${tz} ${date.toISOString()}`);
+      assert.equal(r.hr, `${wantDay}T${pad(p.hour)}`, `${tz} ${date.toISOString()} hour`);
+    }
   }
 });

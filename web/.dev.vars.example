@@ -1,0 +1,10 @@
+# Local secrets for `pnpm dev:vinext` / `pnpm start:vinext` (copy to .dev.vars; never commit .dev.vars).
+# Deployed Workers get these with `npx wrangler secret put NAME --name tally[-staging]`.
+BETTER_AUTH_SECRET=   # required: 32+ random bytes, e.g. `openssl rand -base64 32`
+CRON_SECRET=          # optional locally: bearer token for GET /api/cron/daily
+RESEND_API_KEY=       # optional: without it emails are logged to the console
+EMAIL_FROM=           # optional: e.g. "Tally <tally@example.com>"
+GITHUB_CLIENT_ID=     # optional: enables "Sign in with GitHub"
+GITHUB_CLIENT_SECRET=
+VAPID_PRIVATE_KEY=    # optional: web push (pair with NEXT_PUBLIC_VAPID_PUBLIC_KEY at build time)
+VAPID_SUBJECT=        # optional: mailto:you@example.com

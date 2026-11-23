@@ -72,7 +72,11 @@ const nextConfig: NextConfig = {
     // /downloads only serves files; send people looking for "the download" to the install docs.
     return [{ source: "/downloads", destination: "/docs#install", permanent: false }];
   },
-  cacheComponents: true,
+  // Off on Cloudflare Workers (vinext): pages render per request there, so the PPR static shell
+  // this enabled on Vercel has nothing to serve from, and vinext's support is experimental.
+  // vinext treats it as ISR and would require a persistent (KV) cache backend. No "use cache"
+  // remains in the app (provider docs are bundled at build time instead).
+  cacheComponents: false,
   partialPrefetching: true,
   turbopack: {
     rules: {

@@ -2,6 +2,7 @@
 // (Vercel Hobby has daily crons only).
 import { sql } from "drizzle-orm";
 import { queryRows, num, numOrNull, toDate } from "./db-util";
+import { inList, jsonRecords } from "./sql";
 import { getSpendByAccount, getSpendTotals, type AccountSpend, type CostBasis, type SpendScope, type SpendTotals } from "./metrics";
 import { rateLimit } from "./rate-limit";
 import { limitUsedPercent } from "@/lib/limit-math";
@@ -36,13 +37,22 @@ type SnapshotRow = {
   limit: string | number | null;
   resets_at: string | Date | null;
   account_label: string | null;
-  hidden: boolean | null;
+  hidden: number | boolean | null;
 };
 
 export type FiredAlert = { ruleId: string; periodKey: string; threshold: number; value: number; message: string };
 
+/** A list column: JSON array text (D1), a JS array, or a legacy Postgres `{a,b}` literal. */
 function pgArray(v: unknown): string[] {
   if (Array.isArray(v)) return v.map(String);
+  if (typeof v === "string" && v.trim().startsWith("[")) {
+    try {
+      const a: unknown = JSON.parse(v);
+      return Array.isArray(a) ? a.map(String) : [];
+    } catch {
+      return [];
+    }
+  }
   if (typeof v === "string") {
     const s = v.replace(/^\{|\}$/g, "");
     return s ? s.split(",").map((x) => x.replace(/^"|"$/g, "")) : [];
@@ -93,8 +103,8 @@ async function recordEvents(userId: string, pending: Pending[]): Promise<Set<str
     const rows = await queryRows<{ rule_id: string; period_key: string; threshold: number }>(sql`
       INSERT INTO alert_events (rule_id, user_id, period_key, threshold, value, message)
       SELECT r.rule_id, ${userId}, r.period_key, r.threshold, r.value, r.message
-      FROM jsonb_to_recordset(${JSON.stringify(payload.slice(i, i + INSERT_CHUNK))}::jsonb)
-        AS r(rule_id uuid, period_key text, threshold int, value numeric, message text)
+      FROM ${jsonRecords(payload.slice(i, i + INSERT_CHUNK), ["rule_id", "period_key", "threshold", "value", "message"])} r
+      WHERE true
       ON CONFLICT (rule_id, period_key, threshold) DO NOTHING
       RETURNING rule_id, period_key, threshold`);
     for (const r of rows) fresh.add(`${r.rule_id}|${r.period_key}|${Number(r.threshold)}`);
@@ -106,12 +116,14 @@ async function recordEvents(userId: string, pending: Pending[]): Promise<Set<str
 async function openLimitKeys(ruleIds: string[], now: Date): Promise<Map<string, string[]>> {
   const out = new Map<string, string[]>();
   if (!ruleIds.length) return out;
-  // ISO timestamps compare correctly as text; keep keys whose reset is at most a day old.
+  // ISO timestamps compare correctly as text; keep keys whose reset (the part after the last
+  // '@') is at most a day old. SQLite has no regex, so the suffix test runs here.
   const since = new Date(now.getTime() - 86_400_000).toISOString();
-  const rows = await queryRows<{ rule_id: string; period_key: string }>(sql`
-    SELECT DISTINCT rule_id::text AS rule_id, period_key FROM alert_events
-    WHERE rule_id = ANY(${`{${ruleIds.join(",")}}`}::uuid[])
-      AND substring(period_key from '@([^@]*)$') >= ${since}`);
+  const rows = (
+    await queryRows<{ rule_id: string; period_key: string }>(sql`
+      SELECT DISTINCT rule_id, period_key FROM alert_events
+      WHERE rule_id IN ${inList(ruleIds)} AND period_key LIKE '%@%'`)
+  ).filter((r) => r.period_key.slice(r.period_key.lastIndexOf("@") + 1) >= since);
   for (const r of rows) {
     const a = out.get(r.rule_id) ?? [];
     a.push(r.period_key);
@@ -143,7 +155,7 @@ export async function evaluateAlerts(userId: string, opts: { now?: Date } = {}):
   const now = opts.now ?? new Date();
   const rules = await queryRows<RuleRow>(sql`
     SELECT id, kind, name, scope, scope_value, period, amount_usd, cost_basis, "window", threshold_pct, channels
-    FROM alert_rules WHERE user_id = ${userId} AND enabled = true`);
+    FROM alert_rules WHERE user_id = ${userId} AND enabled = 1`);
   if (!rules.length) return [];
 
   const [settings, users] = await Promise.all([

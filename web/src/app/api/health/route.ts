@@ -1,12 +1,12 @@
 import { sql } from "drizzle-orm";
 import { connection } from "next/server";
-import { db } from "@/db";
+import { queryRows } from "@/lib/server/db-util";
 
 export async function GET() {
   await connection();
   let ok = false;
   try {
-    await db.execute(sql`SELECT 1`);
+    await queryRows(sql`SELECT 1`);
     ok = true;
   } catch (e) {
     console.error("[health] db check failed", e instanceof Error ? e.message : e);

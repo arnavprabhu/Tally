@@ -10,6 +10,7 @@
 //  Device scope: subscription cost is attributed to a device by its share of that account's api_equiv in range.
 import { sql, type SQL } from "drizzle-orm";
 import { queryRows, num, toDate } from "./db-util";
+import { localTime, ms } from "./sql";
 import { daysInRange, safeTimeZone } from "./time";
 
 export type SpendScope = "all" | "provider" | "account" | "device";
@@ -74,9 +75,9 @@ const DAY_MS = 86_400_000;
 function scopeFilter(scope: SpendScope, value: string | null | undefined, alias = ""): SQL {
   const col = (c: string) => sql.raw(alias ? `${alias}.${c}` : c);
   if (scope === "provider" && value) return sql` AND ${col("provider")} = ${value}`;
-  if (scope === "device" && value) return sql` AND ${col("device_id")}::text = ${value}`;
+  if (scope === "device" && value) return sql` AND ${col("device_id")} = ${value}`;
   if (scope === "account" && value)
-    return sql` AND (${col("provider_account_id")}::text = ${value} OR ${col("account_key")} = ${value})`;
+    return sql` AND (${col("provider_account_id")} = ${value} OR ${col("account_key")} = ${value})`;
   return sql``;
 }
 
@@ -122,23 +123,23 @@ async function compute(userId: string, opts: SpendOptions): Promise<Computed> {
   const [usage, accountRows] = await Promise.all([
     queryRows<UsageAgg>(sql`
       SELECT provider_account_id AS account_id, provider, account_key,
-             to_char((hour AT TIME ZONE ${tz})::date, 'YYYY-MM-DD') AS day,
+             ${localTime(sql`hour`, tz, from, to, "day")} AS day,
              sum(cost_usd) FILTER (WHERE source <> 'billing_api') AS est,
              sum(cost_usd) FILTER (WHERE source = 'billing_api') AS billed,
              count(*) FILTER (WHERE source <> 'billing_api') AS est_n,
              count(*) FILTER (WHERE source = 'billing_api') AS billed_n
       FROM usage_hourly
-      WHERE user_id = ${userId} AND hour >= ${from.toISOString()}::timestamptz AND hour < ${to.toISOString()}::timestamptz
+      WHERE user_id = ${userId} AND hour >= ${ms(from)} AND hour < ${ms(to)}
       ${scopeFilter(scope, opts.scopeValue)}
       GROUP BY 1, 2, 3, 4`),
     queryRows<AccountRow>(sql`
       SELECT pa.id, pa.provider, pa.account_key, pa.label, pa.billing_mode, pa.plan_monthly_usd, pa.hidden,
-             LEAST(pa.created_at, fu.first_hour) AS active_from
+             CASE WHEN pa.billing_mode = 'subscription' THEN
+               coalesce(min(pa.created_at, (
+                 SELECT min(u.hour) FROM usage_hourly u
+                 WHERE u.user_id = pa.user_id AND u.provider_account_id = pa.id)), pa.created_at)
+             ELSE pa.created_at END AS active_from
       FROM provider_accounts pa
-      LEFT JOIN LATERAL (
-        SELECT min(u.hour) AS first_hour FROM usage_hourly u
-        WHERE u.user_id = pa.user_id AND u.provider_account_id = pa.id
-      ) fu ON pa.billing_mode = 'subscription'
       WHERE pa.user_id = ${userId}`),
   ]);
 
@@ -209,7 +210,7 @@ async function compute(userId: string, opts: SpendOptions): Promise<Computed> {
   if (scope === "device" && candidates.length) {
     const totals = await queryRows<{ account_id: string; est: string | number | null }>(sql`
       SELECT provider_account_id AS account_id, sum(cost_usd) AS est FROM usage_hourly
-      WHERE user_id = ${userId} AND hour >= ${from.toISOString()}::timestamptz AND hour < ${to.toISOString()}::timestamptz
+      WHERE user_id = ${userId} AND hour >= ${ms(from)} AND hour < ${ms(to)}
         AND source <> 'billing_api' AND provider_account_id IS NOT NULL
       GROUP BY 1`);
     deviceShare = new Map();
@@ -259,19 +260,20 @@ export async function getUsageCounts(userId: string, opts: SpendOptions): Promis
   const tz = safeTimeZone(opts.timezone ?? "UTC");
   const rows = await queryRows<{ tokens: string | number | null; requests: string | number | null }>(sql`
     WITH r AS (
-      SELECT u.provider, u.account_key, u.source, (u.hour AT TIME ZONE ${tz})::date AS d, COALESCE(pa.hidden, false) AS hidden,
+      SELECT u.provider, u.account_key, u.source, ${localTime(sql`u.hour`, tz, opts.from, opts.to, "day")} AS d,
+             COALESCE(pa.hidden, 0) AS hidden,
              u.input_tokens + u.output_tokens + u.cache_read_tokens + u.cache_write_tokens + u.reasoning_tokens AS tokens,
              u.requests
       FROM usage_hourly u
       LEFT JOIN provider_accounts pa ON pa.user_id = u.user_id AND pa.provider = u.provider AND pa.account_key = u.account_key
       WHERE u.user_id = ${userId}
-        AND u.hour >= ${opts.from.toISOString()}::timestamptz AND u.hour < ${opts.to.toISOString()}::timestamptz
+        AND u.hour >= ${ms(opts.from)} AND u.hour < ${ms(opts.to)}
     ), has_local AS (
       SELECT DISTINCT provider, account_key, d FROM r WHERE source <> 'billing_api'
     )
-    SELECT sum(r.tokens)::text AS tokens, sum(r.requests)::text AS requests
+    SELECT sum(r.tokens) AS tokens, sum(r.requests) AS requests
     FROM r
-    WHERE (${Boolean(opts.includeHidden)} OR NOT r.hidden)
+    WHERE (${opts.includeHidden ? 1 : 0} OR NOT r.hidden)
       AND NOT (r.source = 'billing_api' AND EXISTS (
         SELECT 1 FROM has_local l WHERE l.provider = r.provider AND l.account_key = r.account_key AND l.d = r.d))`);
   return { tokens: num(rows[0]?.tokens), requests: num(rows[0]?.requests) };

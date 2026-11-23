@@ -2,7 +2,8 @@
 import "server-only"; // reads VAPID_PRIVATE_KEY
 import webpush from "web-push";
 import { sql } from "drizzle-orm";
-import { queryRows } from "./db-util";
+import { execute, queryRows } from "./db-util";
+import { inList } from "./sql";
 
 let configured: boolean | undefined;
 function configure(): boolean {
@@ -80,8 +81,8 @@ export async function sendPushToUser(userId: string, payload: PushPayload): Prom
     }),
   );
   if (dead.length) {
-    await queryRows(sql`
-      DELETE FROM push_subscriptions WHERE user_id = ${userId} AND id = ANY(${`{${dead.join(",")}}`}::uuid[])`);
+    await execute(sql`
+      DELETE FROM push_subscriptions WHERE user_id = ${userId} AND id IN ${inList(dead)}`);
   }
   return { sent, removed: dead.length };
 }

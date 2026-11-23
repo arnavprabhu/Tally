@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { db } from "@/db";
 import { alertRules } from "@/db/schema";
+import { queryRows } from "@/lib/server/db-util";
 import { requireUser } from "@/lib/server/session";
 
 const UUID = /^[0-9a-f-]{36}$/i;
@@ -87,20 +88,17 @@ export async function saveRule(_prev: RuleFormState, fd: FormData): Promise<Rule
       .set(values)
       .where(and(eq(alertRules.id, id), eq(alertRules.userId, user.id)));
   } else {
-    // Cap check and insert in one transaction under a per-user advisory lock, so concurrent
-    // saves can't all pass a stale count (count-then-insert let parallel requests overshoot).
-    const results = (await db.batch([
-      db.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`tally:alert-rules:${user.id}`}, 0))`),
-      db.execute(sql`
-        INSERT INTO alert_rules (user_id, kind, name, scope, scope_value, period, amount_usd, cost_basis, "window",
-          threshold_pct, channels, enabled)
-        SELECT ${user.id}, ${values.kind}, ${values.name}, ${values.scope}, ${values.scopeValue}, ${values.period},
-          ${values.amountUsd}::numeric, ${values.costBasis}, ${values.window},
-          ${`{${values.thresholdPct.join(",")}}`}::int[], ${`{${values.channels.join(",")}}`}::text[], ${values.enabled}::boolean
-        WHERE (SELECT count(*) FROM alert_rules WHERE user_id = ${user.id}) < ${MAX_RULES_PER_USER}
-        RETURNING id`),
-    ])) as unknown as { rows?: unknown[] }[];
-    if (!results[1]?.rows?.length) {
+    // Cap check and insert in one statement: D1 executes writes one at a time per database,
+    // so concurrent saves can't all pass a stale count (count-then-insert let them overshoot).
+    const rows = await queryRows(sql`
+      INSERT INTO alert_rules (user_id, kind, name, scope, scope_value, period, amount_usd, cost_basis, "window",
+        threshold_pct, channels, enabled)
+      SELECT ${user.id}, ${values.kind}, ${values.name}, ${values.scope}, ${values.scopeValue}, ${values.period},
+        ${values.amountUsd}, ${values.costBasis}, ${values.window},
+        ${JSON.stringify(values.thresholdPct)}, ${JSON.stringify(values.channels)}, ${values.enabled ? 1 : 0}
+      WHERE (SELECT count(*) FROM alert_rules WHERE user_id = ${user.id}) < ${MAX_RULES_PER_USER}
+      RETURNING id`);
+    if (!rows.length) {
       return { ok: false, error: `You can have up to ${MAX_RULES_PER_USER} alert rules. Delete one first.` };
     }
   }

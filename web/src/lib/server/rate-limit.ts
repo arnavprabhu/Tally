@@ -12,7 +12,7 @@
 // shared: false: in-memory only. Use for keys an attacker can mint for free
 // (e.g. unknown device codes), where a DB row per key would itself be abuse.
 import { sql } from "drizzle-orm";
-import { queryRows } from "./db-util";
+import { execute, queryRows } from "./db-util";
 import { sha256Hex } from "./tokens";
 
 type Bucket = { count: number; resetAt: number };
@@ -76,10 +76,10 @@ export async function rateLimit(
   try {
     const rows = await queryRows<{ count: number | string }>(sql`
       INSERT INTO rate_limits (key, window_start, count)
-      VALUES (${sha256Hex(key)}, ${new Date(windowStart).toISOString()}::timestamptz, 1)
+      VALUES (${sha256Hex(key)}, ${windowStart}, 1)
       ON CONFLICT (key) DO UPDATE SET
         count = CASE WHEN excluded.window_start > rate_limits.window_start THEN 1 ELSE rate_limits.count + 1 END,
-        window_start = GREATEST(rate_limits.window_start, excluded.window_start)
+        window_start = max(rate_limits.window_start, excluded.window_start)
       RETURNING count`);
     const count = Number(rows[0]?.count ?? 0);
     // Keep the local bucket at least as high as the shared count.
@@ -99,9 +99,7 @@ export async function rateLimit(
 
 /** Cron cleanup: drop windows that ended over a day ago. */
 export async function deleteStaleRateLimits(): Promise<number> {
-  const rows = await queryRows(sql`
-    DELETE FROM rate_limits WHERE window_start < now() - interval '1 day' RETURNING 1 AS x`);
-  return rows.length;
+  return execute(sql`DELETE FROM rate_limits WHERE window_start < ${Date.now() - 86_400_000}`);
 }
 
 export function rateLimitResponse(retryAfter: number) {

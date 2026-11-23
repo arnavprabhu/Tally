@@ -46,7 +46,8 @@ export function localParts(date: Date, tz: string): LocalParts {
 
 const DAY_MS = 86_400_000;
 
-function offsetMs(date: Date, tz: string): number {
+/** UTC offset of `tz` at `date`, in ms (local wall time − UTC). */
+export function offsetMs(date: Date, tz: string): number {
   const p = localParts(date, tz);
   const asUtc = Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second);
   return asUtc - Math.floor(date.getTime() / 1000) * 1000;

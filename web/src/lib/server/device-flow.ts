@@ -1,7 +1,7 @@
 // OAuth-style device authorization flow for the `tally` agent. See SPEC "HTTP API" 1–3.
 import { sql } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
-import { queryRows, toDate } from "./db-util";
+import { batch, bool, execute, queryRows, toDate } from "./db-util";
 import { formatGeo, type RequestGeo } from "./http";
 import { sendEmail } from "./email";
 import { sendPushToUser } from "./push";
@@ -45,7 +45,7 @@ export async function startDeviceCode(input: DeviceStartInput, geo: RequestGeo =
                                 request_country, request_region, request_city, expires_at)
       VALUES (${deviceCode}, ${userCode}, 'pending', ${clientName}, ${hostname}, ${os}, ${arch}, ${agentVersion},
               ${geo.country}, ${geo.region}, ${geo.city},
-              now() + make_interval(secs => ${DEVICE_CODE_TTL_SECONDS}))
+              ${Date.now() + DEVICE_CODE_TTL_SECONDS * 1000})
       ON CONFLICT (user_code) DO NOTHING
       RETURNING user_code`);
     if (rows.length) return { deviceCode, userCode, expiresIn: DEVICE_CODE_TTL_SECONDS };
@@ -66,31 +66,36 @@ export async function pollDeviceCode(deviceCode: string): Promise<PollResult> {
   // the database: atomically consume an approved, unexpired code and swap the device's
   // placeholder hash for the hash of the new token (returned exactly once).
   const token = generateDeviceToken();
-  const consumed = await queryRows<{ device_id: string; email: string; name: string }>(sql`
-    WITH ok AS (
-      SELECT device_code, device_id, user_id FROM device_codes
-      WHERE device_code = ${deviceCode} AND status = 'approved' AND expires_at > now()
-      FOR UPDATE
-    ), c AS (
-      UPDATE device_codes dc SET status = 'consumed', token_plain = NULL
-      FROM ok WHERE dc.device_code = ok.device_code
-      RETURNING ok.device_id, ok.user_id
-    ), d AS (
-      UPDATE devices SET token_hash = ${sha256Hex(token)}
-      FROM c WHERE devices.id = c.device_id AND devices.user_id = c.user_id AND devices.revoked_at IS NULL
-      RETURNING devices.id, devices.user_id
-    )
-    SELECT d.id AS device_id, u.email, u.name FROM d JOIN "user" u ON u.id = d.user_id`);
-  if (consumed.length) {
+  const tokenHash = sha256Hex(token);
+  const now = Date.now();
+  // One D1 batch = one serialized transaction: swap the token hash in only while the code is
+  // still approved and unexpired, then consume the code. A concurrent poll sees it consumed.
+  const [, , consumed] = await batch<{ device_id: string; email: string; name: string }>([
+    sql`
+      UPDATE devices SET token_hash = ${tokenHash}
+      WHERE revoked_at IS NULL AND EXISTS (
+        SELECT 1 FROM device_codes dc
+        WHERE dc.device_code = ${deviceCode} AND dc.status = 'approved' AND dc.expires_at > ${now}
+          AND dc.device_id = devices.id AND dc.user_id = devices.user_id)`,
+    sql`
+      UPDATE device_codes SET status = 'consumed', token_plain = NULL
+      WHERE device_code = ${deviceCode} AND status = 'approved' AND expires_at > ${now}`,
+    sql`
+      SELECT d.id AS device_id, u.email, u.name
+      FROM device_codes dc JOIN devices d ON d.id = dc.device_id AND d.user_id = dc.user_id
+      JOIN "user" u ON u.id = d.user_id
+      WHERE dc.device_code = ${deviceCode} AND dc.status = 'consumed' AND d.token_hash = ${tokenHash}`,
+  ]);
+  if (consumed?.length) {
     const c = consumed[0]!;
     return { status: 200, token, deviceId: String(c.device_id), user: { email: c.email, name: c.name } };
   }
-  const rows = await queryRows<{ status: string; expired: boolean }>(sql`
-    SELECT status, (expires_at <= now()) AS expired FROM device_codes WHERE device_code = ${deviceCode}`);
+  const rows = await queryRows<{ status: string; expired: number }>(sql`
+    SELECT status, (expires_at <= ${Date.now()}) AS expired FROM device_codes WHERE device_code = ${deviceCode}`);
   const row = rows[0];
   if (!row) return { status: 400, error: "invalid_device_code" };
   if (row.status === "denied") return { status: 403, error: "access_denied" };
-  if (row.status === "consumed" || row.expired) return { status: 410, error: "expired_token" };
+  if (row.status === "consumed" || bool(row.expired)) return { status: 410, error: "expired_token" };
   return { status: 428, error: "authorization_pending" };
 }
 
@@ -122,7 +127,7 @@ export async function lookupDeviceCode(
   if (!userCode) return null;
   const owner = opts.forUserId ? sql` AND user_id = ${opts.forUserId}` : sql``;
   const rows = await queryRows<Record<string, unknown>>(sql`
-    SELECT user_code, status, (expires_at <= now()) AS expired, client_name, hostname, os, arch, agent_version,
+    SELECT user_code, status, (expires_at <= ${Date.now()}) AS expired, client_name, hostname, os, arch, agent_version,
            request_country, request_region, request_city, expires_at, created_at
     FROM device_codes WHERE user_code = ${userCode}${owner}`);
   const r = rows[0];
@@ -130,7 +135,7 @@ export async function lookupDeviceCode(
   return {
     userCode: String(r.user_code),
     status: r.status as DeviceCodeInfo["status"],
-    expired: Boolean(r.expired),
+    expired: bool(r.expired),
     clientName: String(r.client_name ?? ""),
     hostname: String(r.hostname ?? ""),
     os: String(r.os ?? ""),
@@ -176,18 +181,23 @@ export async function approveDeviceCode(userId: string, userCodeInput: string): 
   // Hash of a random value nobody keeps: no token can match it.
   const tokenHash = sha256Hex(`pending:${randomUrlToken(32)}`);
   const deviceId = randomUUID();
-  const rows = await queryRows<{ id: string; hostname: string; name: string }>(sql`
-    WITH c AS (
+  const now = Date.now();
+  // One D1 batch (transaction): create the device from the still-pending code, then mark the
+  // code approved and pointing at it (devices row first, for the device_codes.device_id FK).
+  const [rows] = await batch<{ id: string; hostname: string; name: string }>([
+    sql`
+      INSERT INTO devices (id, user_id, name, hostname, os, arch, agent_version, token_hash)
+      SELECT ${deviceId}, ${userId}, COALESCE(NULLIF(c.hostname, ''), 'machine'), c.hostname, c.os, c.arch, c.agent_version, ${tokenHash}
+      FROM device_codes c
+      WHERE c.user_code = ${userCode} AND c.status = 'pending' AND c.expires_at > ${now}
+      RETURNING id, hostname, name`,
+    sql`
       UPDATE device_codes
-      SET status = 'approved', user_id = ${userId}, token_plain = NULL, device_id = ${deviceId}::uuid
-      WHERE user_code = ${userCode} AND status = 'pending' AND expires_at > now()
-      RETURNING hostname, os, arch, agent_version
-    )
-    INSERT INTO devices (id, user_id, name, hostname, os, arch, agent_version, token_hash)
-    SELECT ${deviceId}::uuid, ${userId}, COALESCE(NULLIF(c.hostname, ''), 'machine'), c.hostname, c.os, c.arch, c.agent_version, ${tokenHash}
-    FROM c
-    RETURNING id, hostname, name`);
-  const r = rows[0];
+      SET status = 'approved', user_id = ${userId}, token_plain = NULL, device_id = ${deviceId}
+      WHERE user_code = ${userCode} AND status = 'pending' AND expires_at > ${now}
+        AND EXISTS (SELECT 1 FROM devices WHERE id = ${deviceId})`,
+  ]);
+  const r = rows?.[0];
   if (!r) return whyNot(userCode);
   return { ok: true, deviceId: String(r.id), hostname: r.hostname, name: r.name };
 }
@@ -200,7 +210,7 @@ export async function denyDeviceCode(
   if (!userCode) return { ok: false, error: "invalid_code" };
   const rows = await queryRows<{ user_code: string }>(sql`
     UPDATE device_codes SET status = 'denied', user_id = ${userId}
-    WHERE user_code = ${userCode} AND status = 'pending' AND expires_at > now()
+    WHERE user_code = ${userCode} AND status = 'pending' AND expires_at > ${Date.now()}
     RETURNING user_code`);
   if (rows.length) return { ok: true };
   return whyNot(userCode);
@@ -208,9 +218,7 @@ export async function denyDeviceCode(
 
 /** Cron cleanup: drop codes that expired over an hour ago. */
 export async function deleteExpiredDeviceCodes(): Promise<number> {
-  const rows = await queryRows(sql`
-    DELETE FROM device_codes WHERE expires_at < now() - interval '1 hour' RETURNING 1 AS x`);
-  return rows.length;
+  return execute(sql`DELETE FROM device_codes WHERE expires_at < ${Date.now() - 3600_000}`);
 }
 
 /**
@@ -224,7 +232,7 @@ export async function notifyDeviceLinked(deviceId: string, linkedFrom: RequestGe
     const rows = await queryRows<{ user_id: string; email: string; hostname: string; os: string; arch: string }>(sql`
       SELECT d.user_id, u.email, d.hostname, d.os, d.arch
       FROM devices d JOIN "user" u ON u.id = d.user_id
-      WHERE d.id = ${deviceId}::uuid`);
+      WHERE d.id = ${deviceId}`);
     const r = rows[0];
     if (!r) return;
     const where = formatGeo(linkedFrom) || "an unknown location";

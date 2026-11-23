@@ -37,12 +37,13 @@ async function allowAuthEmail(kind: string, email: string): Promise<boolean> {
 }
 
 /**
- * Origins Better Auth accepts. Vercel deployment URLs (per-deployment and
- * per-branch aliases) are trusted only on preview/development deployments; in
- * production only the canonical app URL and the production domain are.
+ * Origins Better Auth accepts: the canonical app URL (NEXT_PUBLIC_APP_URL / BETTER_AUTH_URL;
+ * on Cloudflare the workers.dev URL for staging, the custom domain in production). The
+ * Vercel entries only apply when running on Vercel (rollback).
  */
 const trustedOrigins = [
   process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000",
+  ...(process.env.BETTER_AUTH_URL ? [process.env.BETTER_AUTH_URL] : []),
   ...(process.env.VERCEL_PROJECT_PRODUCTION_URL ? [`https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`] : []),
   ...(process.env.VERCEL_ENV !== "production"
     ? [process.env.VERCEL_URL, process.env.VERCEL_BRANCH_URL].filter(Boolean).map((h) => `https://${h}`)
@@ -53,7 +54,7 @@ export const auth = betterAuth({
   baseURL: process.env.BETTER_AUTH_URL ?? process.env.NEXT_PUBLIC_APP_URL,
   secret: process.env.BETTER_AUTH_SECRET,
   database: drizzleAdapter(db, {
-    provider: "pg",
+    provider: "sqlite",
     schema: {
       user: schema.user,
       session: schema.session,
@@ -119,7 +120,7 @@ export const auth = betterAuth({
       "/sign-in/email": { window: 60, max: 15 },
     },
     // Better Auth's default store is per-instance memory. Paths that send email or
-    // check passwords use the shared Postgres counter so the limit holds across
+    // check passwords use the shared D1 counter so the limit holds across
     // serverless instances; everything else stays in memory (no DB write per request).
     customStorage: {
       consume: async (key, rule) => {

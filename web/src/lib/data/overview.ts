@@ -1,6 +1,8 @@
 import { sql } from "drizzle-orm";
 import { queryRows, num } from "@/lib/server/db-util";
 import { getSpendByAccountWithDaily } from "@/lib/server/metrics";
+import { localTime } from "@/lib/server/sql";
+import { localDateKey, safeTimeZone } from "@/lib/server/time";
 import { countedUsage } from "@/lib/server/usage-rule";
 import { accountDisplay, listAccounts, listDevices, type AccountRow } from "./common";
 import { getLimits, type LimitItem } from "./limits";
@@ -11,10 +13,10 @@ export type Metric = "api" | "real" | "tokens";
 
 /** Local day (YYYY-MM-DD) of the user's earliest usage row, or null if none. */
 export async function firstUsageDay(userId: string, tz: string): Promise<string | null> {
-  const rows = await queryRows<{ day: string | null }>(sql`
-    SELECT to_char(min(hour) AT TIME ZONE ${tz}, 'YYYY-MM-DD') AS day
-    FROM usage_hourly WHERE user_id = ${userId}`);
-  return rows[0]?.day ?? null;
+  const rows = await queryRows<{ h: number | null }>(sql`
+    SELECT min(hour) AS h FROM usage_hourly WHERE user_id = ${userId}`);
+  const h = rows[0]?.h;
+  return h == null ? null : localDateKey(new Date(Number(h)), safeTimeZone(tz));
 }
 
 export type Totals = {
@@ -72,7 +74,7 @@ export type Overview = {
 /** One aggregate row of the overview query; `kind` names the grouping set it belongs to. */
 type Row = {
   kind: "c" | "m" | "d" | "a" | "j"; // chart cell (bucket, provider) | model | device | account | project
-  other: boolean; // folded long tail of a free-form dimension (model / project)
+  other: boolean | number; // folded long tail of a free-form dimension (model / project)
   n: string | number; // groups folded into an `other` row
   bucket: string | null;
   provider: string | null;
@@ -108,7 +110,10 @@ export async function getOverview(
   tz: string,
   metric: Metric,
 ): Promise<Overview> {
-  const fmt = period.granularity === "hour" ? `'YYYY-MM-DD"T"HH24'` : `'YYYY-MM-DD'`;
+  const bucket = localTime(sql`u.hour`, tz, period.from, period.to, period.granularity === "hour" ? "hour" : "day");
+  const sums = sql`sum(input_tokens) AS input, sum(output_tokens) AS output,
+                 sum(cache_read_tokens) AS cache_read, sum(cache_write_tokens) AS cache_write,
+                 sum(reasoning_tokens) AS reasoning, sum(requests) AS requests, sum(cost_usd) AS cost`;
   const spendOpts = { from: period.from, to: period.to, timezone: tz };
 
   // One scan, one row per (bucket, provider), model, device, account and project instead of
@@ -120,21 +125,23 @@ export async function getOverview(
       listAccounts(userId),
       listDevices(userId),
       queryRows<Row>(sql`
-        WITH r AS (
-          SELECT to_char(u.hour AT TIME ZONE ${tz}, ${sql.raw(fmt)}) AS bucket,
-                 u.provider, u.provider_account_id::text AS account_id, u.account_key, u.device_id::text AS device_id,
+        WITH r AS MATERIALIZED (
+          SELECT ${bucket} AS bucket,
+                 u.provider, u.provider_account_id AS account_id, u.account_key, u.device_id,
                  u.model, u.project, u.input_tokens, u.output_tokens, u.cache_read_tokens, u.cache_write_tokens,
                  u.reasoning_tokens, u.requests, u.cost_usd
           FROM ${countedUsage(userId, { from: period.from, to: period.to, timezone: tz })} u
         ), g AS (
-          SELECT CASE WHEN GROUPING(bucket) = 0 THEN 'c' WHEN GROUPING(model) = 0 THEN 'm'
-                      WHEN GROUPING(device_id) = 0 THEN 'd' WHEN GROUPING(account_key) = 0 THEN 'a' ELSE 'j' END AS kind,
-                 bucket, provider, min(account_id) AS account_id, account_key, device_id, model, project,
-                 sum(input_tokens) AS input, sum(output_tokens) AS output,
-                 sum(cache_read_tokens) AS cache_read, sum(cache_write_tokens) AS cache_write,
-                 sum(reasoning_tokens) AS reasoning, sum(requests) AS requests, sum(cost_usd) AS cost
-          FROM r
-          GROUP BY GROUPING SETS ((bucket, provider), (provider, model), (device_id), (provider, account_key), (project))
+          SELECT 'c' AS kind, bucket, provider, min(account_id) AS account_id, NULL AS account_key, NULL AS device_id,
+                 NULL AS model, NULL AS project, ${sums} FROM r GROUP BY bucket, provider
+          UNION ALL
+          SELECT 'm', NULL, provider, min(account_id), NULL, NULL, model, NULL, ${sums} FROM r GROUP BY provider, model
+          UNION ALL
+          SELECT 'd', NULL, NULL, min(account_id), NULL, device_id, NULL, NULL, ${sums} FROM r GROUP BY device_id
+          UNION ALL
+          SELECT 'a', NULL, provider, min(account_id), account_key, NULL, NULL, NULL, ${sums} FROM r GROUP BY provider, account_key
+          UNION ALL
+          SELECT 'j', NULL, NULL, min(account_id), NULL, NULL, NULL, project, ${sums} FROM r GROUP BY project
         ), ranked AS (
           SELECT g.*, row_number() OVER (
                    PARTITION BY kind
@@ -142,13 +149,13 @@ export async function getOverview(
                  ) AS rn
           FROM g
         )
-        SELECT kind, false AS other, 1 AS n, bucket, provider, account_id, account_key, device_id, model, project,
-               input::text, output::text, cache_read::text, cache_write::text, reasoning::text, requests::text, cost::text
+        SELECT kind, 0 AS other, 1 AS n, bucket, provider, account_id, account_key, device_id, model, project,
+               input, output, cache_read, cache_write, reasoning, requests, cost
         FROM ranked WHERE kind NOT IN ('m', 'j') OR rn <= ${MAX_FREEFORM_GROUPS}
         UNION ALL
-        SELECT kind, true, count(*), NULL, NULL, NULL, NULL, NULL, NULL, NULL,
-               sum(input)::text, sum(output)::text, sum(cache_read)::text, sum(cache_write)::text,
-               sum(reasoning)::text, sum(requests)::text, sum(cost)::text
+        SELECT kind, 1, count(*), NULL, NULL, NULL, NULL, NULL, NULL, NULL,
+               sum(input), sum(output), sum(cache_read), sum(cache_write),
+               sum(reasoning), sum(requests), sum(cost)
         FROM ranked WHERE kind IN ('m', 'j') AND rn > ${MAX_FREEFORM_GROUPS}
         GROUP BY kind`),
       getSpendByAccountWithDaily(userId, spendOpts),

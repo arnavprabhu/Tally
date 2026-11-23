@@ -65,16 +65,14 @@ export function bodyErrorResponse(e: unknown) {
 }
 
 /**
- * Client IP for rate limiting. Prefer the headers Vercel's edge sets itself
- * (x-real-ip / x-vercel-forwarded-for), then the right-most X-Forwarded-For hop
- * (the one appended by the nearest proxy). Never the left-most hop: a client
- * can put anything there.
+ * Client IP for rate limiting. On Cloudflare Workers the edge sets CF-Connecting-IP itself
+ * (a client-supplied value is overwritten), so it wins. The Vercel headers and the
+ * right-most X-Forwarded-For hop are fallbacks for other hosts/local dev. Never the
+ * left-most hop: a client can put anything there.
  *
- * DEPLOYMENT ASSUMPTION: this is only correct behind Vercel's edge, which
- * overwrites x-real-ip / x-vercel-forwarded-for and appends to X-Forwarded-For.
- * If the app is ever served directly (self-hosted `next start`, another CDN or
- * proxy that passes these headers through), a client can set them itself and
- * pick its own rate-limit key. Re-check this function before changing hosts.
+ * DEPLOYMENT ASSUMPTION: this is only correct behind Cloudflare's (or Vercel's) edge. If the
+ * app is ever served directly, a client can set these headers itself and pick its own
+ * rate-limit key. Re-check this function before changing hosts.
  */
 export function clientIp(req: Request): string {
   return clientIpFromHeaders(req.headers);
@@ -82,7 +80,7 @@ export function clientIp(req: Request): string {
 
 /** clientIp for Server Components / actions, which get `headers()` rather than a Request. */
 export function clientIpFromHeaders(h: Headers): string {
-  const direct = h.get("x-real-ip") ?? h.get("x-vercel-forwarded-for")?.split(",")[0];
+  const direct = h.get("cf-connecting-ip") ?? h.get("x-real-ip") ?? h.get("x-vercel-forwarded-for")?.split(",")[0];
   if (direct?.trim()) return direct.trim();
   const hops = (h.get("x-forwarded-for") ?? "").split(",").map((s) => s.trim()).filter(Boolean);
   return hops[hops.length - 1] ?? "unknown";
@@ -103,14 +101,18 @@ function geoField(v: string | null, max: number): string {
 }
 
 /**
- * Approximate location of the client from Vercel's edge geolocation headers
- * (empty strings when absent, e.g. local dev). Same deployment assumption as clientIp.
+ * Approximate location of the client from the edge's geolocation headers (empty strings
+ * when absent, e.g. local dev). Cloudflare sets CF-IPCountry on proxied zones, plus
+ * cf-ipcity / cf-region-code when the "Add visitor location headers" managed transform is
+ * on; Vercel's headers are the fallback. Same deployment assumption as clientIp.
  */
 export function requestGeo(h: Headers): RequestGeo {
+  const country = h.get("cf-ipcountry") ?? h.get("x-vercel-ip-country");
   return {
-    country: geoField(h.get("x-vercel-ip-country"), 8).toUpperCase(),
-    region: geoField(h.get("x-vercel-ip-country-region"), 16),
-    city: geoField(h.get("x-vercel-ip-city"), 64),
+    // CF uses XX for unknown and T1 for Tor; neither is a place.
+    country: /^(XX|T1)$/i.test(country ?? "") ? "" : geoField(country, 8).toUpperCase(),
+    region: geoField(h.get("cf-region-code") ?? h.get("x-vercel-ip-country-region"), 16),
+    city: geoField(h.get("cf-ipcity") ?? h.get("x-vercel-ip-city"), 64),
   };
 }
 

@@ -1,7 +1,7 @@
 // Weekly summary email (sent by the daily cron on Mondays at 12:00 UTC, when the previous
 // week has ended in every time zone from UTC-12 to UTC+14).
 import { sql } from "drizzle-orm";
-import { queryRows } from "./db-util";
+import { execute, queryRows } from "./db-util";
 import { sendEmail } from "./email";
 import { getSpendByProvider, getSpendTotals, getUsageCounts } from "./metrics";
 import { getUserSettings } from "./settings";
@@ -68,30 +68,31 @@ const markerKey = (userId: string, week: string) => sha256Hex(`weekly-summary:${
 
 /** True if this run now owns sending `week` to the user (not sent, not in flight elsewhere). */
 async function claimWeek(userId: string, week: string): Promise<boolean> {
+  const now = Date.now();
   const rows = await queryRows<{ key: string }>(sql`
     INSERT INTO rate_limits AS rl (key, window_start, count)
-    VALUES (${markerKey(userId, week)}, now(), 0)
-    ON CONFLICT (key) DO UPDATE SET window_start = now()
-      WHERE rl.count = 0 AND rl.window_start < now() - make_interval(mins => ${CLAIM_TTL_MIN})
+    VALUES (${markerKey(userId, week)}, ${now}, 0)
+    ON CONFLICT (key) DO UPDATE SET window_start = ${now}
+      WHERE rl.count = 0 AND rl.window_start < ${now - CLAIM_TTL_MIN * 60_000}
     RETURNING key`);
   return rows.length > 0;
 }
 
 async function markSent(userId: string, week: string): Promise<void> {
-  await queryRows(sql`
-    UPDATE rate_limits SET count = 1, window_start = now() + interval '7 days'
+  await execute(sql`
+    UPDATE rate_limits SET count = 1, window_start = ${Date.now() + 7 * 86_400_000}
     WHERE key = ${markerKey(userId, week)}`);
 }
 
 async function releaseClaim(userId: string, week: string): Promise<void> {
-  await queryRows(sql`DELETE FROM rate_limits WHERE key = ${markerKey(userId, week)} AND count = 0`);
+  await execute(sql`DELETE FROM rate_limits WHERE key = ${markerKey(userId, week)} AND count = 0`);
 }
 
 export async function sendWeeklySummaries(
   now = new Date(),
 ): Promise<{ users: number; sent: number; skipped: number; failed: number }> {
   const users = await queryRows<{ id: string; email: string; timezone: string | null }>(sql`
-    SELECT u.id, u.email, s.timezone FROM "user" u JOIN user_settings s ON s.user_id = u.id WHERE s.weekly_summary = true`);
+    SELECT u.id, u.email, s.timezone FROM "user" u JOIN user_settings s ON s.user_id = u.id WHERE s.weekly_summary = 1`);
   let sent = 0;
   let skipped = 0;
   let failed = 0;

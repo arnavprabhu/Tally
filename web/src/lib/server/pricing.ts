@@ -1,18 +1,15 @@
 // Pricing table served to agents (copied to web/public/pricing.json at build).
-import { env } from "cloudflare:workers";
+import { readFile } from "node:fs/promises";
+import path from "node:path";
 import { createHash } from "node:crypto";
 import { getAppUrl } from "./url";
 
 type Loaded = { json: unknown; text: string; version: string };
 let cache: { at: number; value: Loaded | null } | null = null;
 
-/** public/pricing.json from the Worker's static assets (no filesystem on Workers). */
-async function loadFromAssets(): Promise<string | null> {
+async function loadFromFs(): Promise<string | null> {
   try {
-    const assets = (env as { ASSETS?: { fetch(r: Request): Promise<Response> } }).ASSETS;
-    if (!assets) return null;
-    const res = await assets.fetch(new Request("https://assets.local/pricing.json"));
-    return res.ok ? await res.text() : null;
+    return await readFile(path.join(process.cwd(), "public", "pricing.json"), "utf8");
   } catch {
     return null;
   }
@@ -36,7 +33,7 @@ async function loadFromOrigin(origin: string): Promise<string | null> {
  */
 export async function getPricing(): Promise<Loaded | null> {
   if (cache && Date.now() - cache.at < (cache.value ? 3600_000 : 60_000)) return cache.value;
-  let text = await loadFromAssets();
+  let text = await loadFromFs();
   if (!text) text = await loadFromOrigin(getAppUrl());
   let value: Loaded | null = null;
   if (text) {

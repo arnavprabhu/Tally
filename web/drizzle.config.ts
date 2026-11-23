@@ -1,9 +1,11 @@
+import { config } from "dotenv";
 import { defineConfig } from "drizzle-kit";
 
-// D1 (SQLite) migrations, applied with `cf d1 migrations apply` (see MIGRATION_PLAN.md).
-// The original Postgres migrations are kept in drizzle-pg/ for reference and the data export.
+config({ path: ".env.local" });
+
 export default defineConfig({
   schema: "./src/db/schema.ts",
-  out: "./migrations",
-  dialect: "sqlite",
+  out: "./drizzle",
+  dialect: "postgresql",
+  dbCredentials: { url: process.env.DATABASE_URL_UNPOOLED ?? process.env.DATABASE_URL! },
 });

@@ -60,7 +60,7 @@ export function PushButton({ enabledInSettings }: { enabledInSettings: boolean }
         sub = await subscribe();
         res = await post(sub);
       }
-      if (!res.ok) throw new Error(((await res.json().catch(() => ({}))) as { error?: string })?.error ?? `HTTP ${res.status}`);
+      if (!res.ok) throw new Error((await res.json().catch(() => ({})))?.error ?? `HTTP ${res.status}`);
       setMsg("This browser will receive alerts.");
     } catch (e) {
       setMsg(e instanceof Error ? e.message : "Could not enable notifications");

@@ -48,21 +48,11 @@ function canonicalHost(): string | null {
   }
 }
 
-/** Staging (and any other build whose canonical URL is a *.workers.dev host) is never indexed. */
-function isWorkersDevBuild(): boolean {
-  try {
-    return new URL(process.env.NEXT_PUBLIC_APP_URL ?? "").host.endsWith(".workers.dev");
-  } catch {
-    return false;
-  }
-}
-
 const nextConfig: NextConfig = {
   async headers() {
     const host = canonicalHost();
     return [
       { source: "/:path*", headers: securityHeaders },
-      ...(isWorkersDevBuild() ? [{ source: "/:path*", headers: [{ key: "X-Robots-Tag", value: "noindex, nofollow" }] }] : []),
       // Binaries, the installer script and JSON APIs are not search results.
       { source: "/install.sh", headers: [{ key: "X-Robots-Tag", value: "noindex" }] },
       { source: "/downloads/:path*", headers: [{ key: "X-Robots-Tag", value: "noindex" }] },
@@ -82,11 +72,7 @@ const nextConfig: NextConfig = {
     // /downloads only serves files; send people looking for "the download" to the install docs.
     return [{ source: "/downloads", destination: "/docs#install", permanent: false }];
   },
-  // Off on Cloudflare Workers (vinext): pages render per request there, so the PPR static shell
-  // this enabled on Vercel has nothing to serve from, and vinext's support is experimental.
-  // vinext treats it as ISR and would require a persistent (KV) cache backend. No "use cache"
-  // remains in the app (provider docs are bundled at build time instead).
-  cacheComponents: false,
+  cacheComponents: true,
   partialPrefetching: true,
   turbopack: {
     rules: {

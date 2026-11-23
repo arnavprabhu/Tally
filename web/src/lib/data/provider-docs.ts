@@ -1,3 +1,5 @@
+import { readdir, readFile } from "node:fs/promises";
+import path from "node:path";
 
 export type ProviderDoc = {
   id: string;
@@ -227,25 +229,18 @@ function sortByGroup(list: ProviderDoc[]): ProviderDoc[] {
   return [...list].sort((a, b) => rank(a.group) - rank(b.group));
 }
 
-/**
- * agent/docs/providers/*.md, bundled into the Worker at build time by Vite (a Worker has no
- * filesystem at runtime). Keys are paths, values the raw markdown.
- */
-const DOC_FILES = import.meta.glob<string>("../../../../agent/docs/providers/*.md", {
-  query: "?raw",
-  import: "default",
-  eager: true,
-});
-
-/** Parsed from agent/docs/providers/*.md (bundled at build); falls back to a static list. */
+/** Built at prerender time from agent/docs/providers/*.md (falls back to provider dirs, then a static list). */
 export async function getProviderDocs(): Promise<{ source: "docs" | "agent" | "static"; providers: ProviderDoc[] }> {
+  "use cache";
+  const root = path.join(process.cwd(), "..", "agent");
   try {
-    const files = Object.keys(DOC_FILES).sort();
+    const dir = path.join(root, "docs", "providers");
+    const files = (await readdir(dir)).filter((f) => f.endsWith(".md")).sort();
     const seen = new Set<string>();
     const providers: ProviderDoc[] = [];
     for (const f of files) {
-      const name = f.slice(f.lastIndexOf("/") + 1).replace(/\.md$/, "");
-      for (const p of parseProviderMarkdown(DOC_FILES[f]!, titleCase(name))) {
+      const text = await readFile(path.join(dir, f), "utf8");
+      for (const p of parseProviderMarkdown(text, titleCase(f.replace(/\.md$/, "")))) {
         if (seen.has(p.id)) continue;
         seen.add(p.id);
         providers.push(p);
@@ -257,8 +252,41 @@ export async function getProviderDocs(): Promise<{ source: "docs" | "agent" | "s
       if (!seen.has("hermes")) providers.push(HERMES);
       return { source: "docs", providers: sortByGroup(providers) };
     }
-  } catch (e) {
-    console.error("[provider-docs] parsing bundled docs failed", e instanceof Error ? e.message : e);
+  } catch {
+    /* no docs dir */
+  }
+  try {
+    const dir = path.join(root, "internal", "providers");
+    const entries = await readdir(dir, { withFileTypes: true });
+    const skip = new Set(["all", "cliagentkit", "apikit", "gatewaykit", "idekit"]);
+    const ids = entries
+      .filter((e) => e.isDirectory() && !skip.has(e.name) && !e.name.endsWith("kit"))
+      .map((e) => e.name)
+      .sort();
+    if (ids.length) {
+      const known = new Map([...STATIC, HERMES].map((p) => [p.id, p]));
+      return {
+        source: "agent",
+        providers: sortByGroup(
+          ids.map(
+            (id) =>
+              known.get(id) ?? {
+                id,
+                name: titleCase(id),
+                kind: "—",
+                summary: "",
+                status: "",
+                group: "Providers",
+                source: "",
+                setup: "",
+                tracks: { tokens: false, limits: false, credits: false, spend: false },
+              },
+          ),
+        ),
+      };
+    }
+  } catch {
+    /* not in a monorepo checkout (e.g. deployed) */
   }
   return { source: "static", providers: sortByGroup([...STATIC, HERMES]) };
 }

@@ -1,24 +1,17 @@
 {
-  "version": 2,
+  "version": 1,
   "skills": {
-    "migrate-to-vinext": {
-      "source": "cloudflare/vinext",
-      "commit": "0916a6edf5682ebd320fd819912a5aabec50656f",
-      "sourceType": "github",
-      "skillPath": ".agents/skills/migrate-to-vinext/SKILL.md",
-      "computedHash": "a989206e5d67f43fc45d4b0c845c802a331d70417bacb3b8c1eed0c14e61a09f"
-    },
     "neon": {
       "source": "neondatabase/agent-skills",
       "sourceType": "github",
       "skillPath": "skills/neon/SKILL.md",
-      "computedHash": "49c6011c05fa005208d85a320a632ff5bb967a168f1cb9145a2d0bdee5a61eea"
+      "computedHash": "1be07bf84ddf85b14f1f26a4d782d1374c480b378f1716a155d4ac3d31389ca2"
     },
     "neon-postgres": {
       "source": "neondatabase/agent-skills",
       "sourceType": "github",
       "skillPath": "skills/neon-postgres/SKILL.md",
-      "computedHash": "a4e7f4534784c4efbad4b489ec20d10b12f48389dd7d692b31c8d3ddebb14b29"
+      "computedHash": "3c09fbeadf705429a831b7321e535a43655bddf733438b8ffa5dae2537dd6efc"
     }
   }
 }

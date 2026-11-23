@@ -31,12 +31,6 @@ function beforeSend(event: BeforeSendEvent): BeforeSendEvent | null {
   }
 }
 
-/**
- * Vercel Web Analytics only works on Vercel (its script is served from /_vercel/insights),
- * so it is off on Cloudflare Workers. Set NEXT_PUBLIC_VERCEL_ANALYTICS=1 to render it when
- * deploying to Vercel. Cloudflare Web Analytics is the replacement (see MIGRATION_PLAN.md).
- */
 export function PrivateAnalytics() {
-  if (process.env.NEXT_PUBLIC_VERCEL_ANALYTICS !== "1") return null;
   return <Analytics beforeSend={beforeSend} />;
 }

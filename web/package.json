@@ -3,68 +3,45 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "vite dev --port 3000",
-    "build": "vite build",
+    "dev": "next dev",
+    "build": "next build",
     "vercel-build": "sh scripts/build-agent.sh && next build",
-    "start": "vite preview",
+    "start": "next start",
     "lint": "eslint",
     "db:generate": "drizzle-kit generate",
-    "db:migrate": "echo \"Postgres migrations are retired; use db:migrate:local|staging|production (D1)\" && exit 1",
-    "typecheck": "cf workers types && tsc --noEmit",
-    "dev:vinext": "vite dev --port 3000",
-    "build:vinext": "vite build",
-    "start:vinext": "vite preview",
-    "test:server": "tsx --conditions=react-server --import ./scripts/cf-stub/register.mjs --test scripts/test-server.mts",
-    "deploy:staging": "node scripts/cf-deploy.mjs staging",
-    "deploy:production": "node scripts/cf-deploy.mjs production",
-    "db:migrate:staging": "cf d1 migrations apply 00000000-0000-0000-0000-000000000000",
-    "db:migrate:production": "cf d1 migrations apply 00000000-0000-0000-0000-000000000001",
-    "db:migrate:local": "cf d1 migrations apply 00000000-0000-0000-0000-000000000001 --local",
-    "smoke:api": "node scripts/smoke-api.mjs",
-    "smoke:pages": "node scripts/smoke-pages.mjs"
+    "db:migrate": "drizzle-kit migrate",
+    "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "@neondatabase/serverless": "^1.2.0",
     "@vercel/analytics": "^2.0.1",
-    "@vinext/cloudflare": "^1.4.0",
     "better-auth": "^1.7.13",
     "drizzle-orm": "^0.45.4",
     "next": "16.4.3",
-    "react": "19.3.1",
-    "react-dom": "19.3.1",
-    "react-server-dom-webpack": "^19.3.1",
+    "react": "19.3.0",
+    "react-dom": "19.3.0",
     "resend": "^6.34.1",
     "server-only": "0.0.1",
-    "vinext": "^1.4.6",
     "web-push": "^3.6.7",
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@cloudflare/vite-plugin": "2.0.0-rc.3",
-    "@tailwindcss/postcss": "^4.3.5",
     "@tailwindcss/turbopack": "^4",
     "@types/node": "^20",
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "@types/web-push": "^3.6.4",
-    "@vitejs/plugin-react": "^6.3.0",
-    "@vitejs/plugin-rsc": "^0.5.39",
-    "cf": "1.0.0-rc.2",
     "dotenv": "^18.0.9",
     "drizzle-kit": "^0.31.11",
     "eslint": "^9",
     "eslint-config-next": "16.4.3",
-    "miniflare": "4.20260730.0",
     "tailwindcss": "^4",
-    "tsx": "^4.23.15",
-    "typescript": "^5",
-    "vite": "8.3.0"
+    "typescript": "^5"
   },
   "packageManager": "pnpm@9.15.0",
   "pnpm": {
     "overrides": {
       "@esbuild-kit/core-utils>esbuild": "^0.25.12"
     }
-  },
-  "type": "module"
+  }
 }

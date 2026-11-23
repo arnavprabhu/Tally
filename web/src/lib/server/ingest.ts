@@ -1,8 +1,7 @@
 // /api/ingest payload validation + bulk upserts (SPEC "HTTP API" 4).
 import { sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
-import { batch } from "./db-util";
-import { jsonRecords } from "./sql";
+import { db } from "@/db";
 
 export const MAX_USAGE_ROWS = 5000;
 export const MAX_LIMIT_ROWS = 500;
@@ -222,91 +221,67 @@ function explicitAccounts(d: ParsedIngest) {
   }));
 }
 
-/** Rows per JSON parameter (D1 caps a bound value at 2 MB; a usage row is ~300 bytes). */
-const JSON_CHUNK = 1000;
+const json = (v: unknown) => sql`${JSON.stringify(v)}::jsonb`;
 
-function chunks<T>(rows: T[], n = JSON_CHUNK): T[][] {
-  const out: T[][] = [];
-  for (let i = 0; i < rows.length; i += n) out.push(rows.slice(i, i + n));
-  return out;
-}
-
-const r3 = (n: number | null | undefined) => (n == null ? null : Math.round(n * 1e3) / 1e3);
-const r6 = (n: number | null | undefined) => (n == null ? null : Math.round(n * 1e6) / 1e6);
-
-const USAGE_COLS = [
-  "provider", "account_key", "model", "project", "hour", "source", "input_tokens", "output_tokens",
-  "cache_read_tokens", "cache_write_tokens", "reasoning_tokens", "requests", "cost_usd",
-] as const;
-const LIMIT_COLS = [
-  "provider", "account_key", "window", "label", "used_percent", "used", "limit", "unit", "resets_at",
-] as const;
-
-/**
- * Build every statement of an ingest; executed as one D1 batch, which D1 runs as a single
- * serialized transaction. That serialization replaces the Postgres advisory lock: two machines
- * uploading the same vendor bucket, or two ingests admitting new limit windows, can't interleave.
- */
-export function buildIngestStatements(userId: string, deviceId: string, d: ParsedIngest, now = Date.now()): SQL[] {
+/** Build every statement of an ingest; executed as one transactional neon batch. */
+export function buildIngestStatements(userId: string, deviceId: string, d: ParsedIngest): SQL[] {
   const stmts: SQL[] = [];
   const explicit = explicitAccounts(d);
   const implicit = implicitAccounts(d);
-  // Timestamps as epoch ms; numerics rounded to the precision the Postgres columns stored, so
-  // the history change detection below compares like with like.
-  const usage = d.usage.map((r) => ({ ...r, hour: Date.parse(r.hour) }));
-  const accountWide = usage.filter((r) => r.source !== "local_log");
-  const limits = d.limits.map((r) => ({
-    ...r,
-    used_percent: r3(r.used_percent),
-    used: r6(r.used),
-    limit: r6(r.limit),
-    resets_at: r.resets_at ? Date.parse(r.resets_at) : null,
-  }));
+  const accountWide = d.usage.filter((r) => r.source !== "local_log");
 
-  for (const rows of chunks(explicit)) {
+  if (accountWide.length || d.limits.length) {
+    // Serialize this user's ingests that replace account-wide rows or add limit windows.
+    // Without it, two machines uploading the same vendor bucket can both run their DELETE
+    // before either INSERT commits, and both copies survive (device_id is part of the key);
+    // and two concurrent ingests could each admit new limit windows up to the per-user cap.
+    // Taken first so it always precedes the row locks the upserts below take.
+    stmts.push(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`tally:ingest:${userId}`}, 0))`);
+  }
+
+  if (explicit.length) {
     stmts.push(sql`
       INSERT INTO provider_accounts AS pa (user_id, provider, account_key, label, plan_name, billing_mode, plan_monthly_usd)
       SELECT ${userId}, r.provider, r.account_key, COALESCE(r.label, ''), r.plan_name, r.billing_mode, r.plan_monthly_usd
-      FROM ${jsonRecords(rows, ["provider", "account_key", "label", "plan_name", "billing_mode", "plan_monthly_usd"])} r
-      WHERE true
+      FROM jsonb_to_recordset(${json(explicit)}) AS r(provider text, account_key text, label text, plan_name text,
+                                                     billing_mode text, plan_monthly_usd numeric)
       ON CONFLICT (user_id, provider, account_key) DO UPDATE SET
         label = CASE WHEN pa.user_edited OR excluded.label = '' THEN pa.label ELSE excluded.label END,
         plan_name = CASE WHEN pa.user_edited OR excluded.plan_name IS NULL THEN pa.plan_name ELSE excluded.plan_name END,
         billing_mode = CASE WHEN pa.user_edited OR excluded.billing_mode = 'unknown' THEN pa.billing_mode ELSE excluded.billing_mode END,
         plan_monthly_usd = CASE WHEN pa.user_edited OR excluded.plan_monthly_usd IS NULL THEN pa.plan_monthly_usd ELSE excluded.plan_monthly_usd END,
-        updated_at = ${now}`);
+        updated_at = now()`);
   }
-  for (const rows of chunks(implicit)) {
+  if (implicit.length) {
     stmts.push(sql`
       INSERT INTO provider_accounts (user_id, provider, account_key, label)
       SELECT ${userId}, r.provider, r.account_key, r.label
-      FROM ${jsonRecords(rows, ["provider", "account_key", "label"])} r
-      WHERE true
+      FROM jsonb_to_recordset(${json(implicit)}) AS r(provider text, account_key text, label text)
       ON CONFLICT (user_id, provider, account_key) DO NOTHING`);
   }
-  // Vendor-API rows (billing_api / provider_api) describe the whole account, not this machine.
-  // If the same account is collected on several machines, keep only the latest device's row
-  // per bucket so it is never double counted.
-  for (const rows of chunks(accountWide)) {
-    stmts.push(sql`
-      DELETE FROM usage_hourly
-      WHERE user_id = ${userId} AND device_id <> ${deviceId}
-        AND EXISTS (
-          SELECT 1 FROM ${jsonRecords(rows, ["provider", "account_key", "model", "project", "hour", "source"])} r
-          WHERE usage_hourly.provider = r.provider AND usage_hourly.account_key = r.account_key
-            AND usage_hourly.model = r.model AND usage_hourly.project = r.project
-            AND usage_hourly.hour = r.hour AND usage_hourly.source = r.source)`);
-  }
-  for (const rows of chunks(usage)) {
+  if (d.usage.length) {
+    // Vendor-API rows (billing_api / provider_api) describe the whole account, not this machine.
+    // If the same account is collected on several machines, keep only the latest device's row
+    // per bucket so it is never double counted (serialized by the advisory lock above).
+    if (accountWide.length) {
+      stmts.push(sql`
+        DELETE FROM usage_hourly u
+        USING jsonb_to_recordset(${json(accountWide)}) AS r(provider text, account_key text, model text,
+          project text, hour timestamptz, source text)
+        WHERE u.user_id = ${userId} AND u.device_id <> ${deviceId}::uuid
+          AND u.provider = r.provider AND u.account_key = r.account_key AND u.model = r.model
+          AND u.project = r.project AND u.hour = r.hour AND u.source = r.source`);
+    }
     stmts.push(sql`
       INSERT INTO usage_hourly (user_id, device_id, provider_account_id, provider, account_key, model, project, hour, source,
         input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, reasoning_tokens, requests, cost_usd, updated_at)
-      SELECT ${userId}, ${deviceId}, pa.id, r.provider, r.account_key, r.model, r.project, r.hour, r.source,
-        r.input_tokens, r.output_tokens, r.cache_read_tokens, r.cache_write_tokens, r.reasoning_tokens, r.requests, r.cost_usd, ${now}
-      FROM ${jsonRecords(rows, USAGE_COLS)} r
+      SELECT ${userId}, ${deviceId}::uuid, pa.id, r.provider, r.account_key, r.model, r.project, r.hour, r.source,
+        r.input_tokens, r.output_tokens, r.cache_read_tokens, r.cache_write_tokens, r.reasoning_tokens, r.requests, r.cost_usd, now()
+      FROM jsonb_to_recordset(${json(d.usage)}) AS r(provider text, account_key text, model text, project text,
+        hour timestamptz, source text, input_tokens bigint, output_tokens bigint, cache_read_tokens bigint,
+        cache_write_tokens bigint, reasoning_tokens bigint, requests int, cost_usd numeric)
       LEFT JOIN provider_accounts pa ON pa.user_id = ${userId} AND pa.provider = r.provider AND pa.account_key = r.account_key
-      WHERE true
-      ON CONFLICT (device_id, provider, account_key, model, project, hour, source) DO UPDATE SET
+      ON CONFLICT ON CONSTRAINT usage_hourly_pk DO UPDATE SET
         provider_account_id = excluded.provider_account_id,
         input_tokens = excluded.input_tokens,
         output_tokens = excluded.output_tokens,
@@ -315,22 +290,24 @@ export function buildIngestStatements(userId: string, deviceId: string, d: Parse
         reasoning_tokens = excluded.reasoning_tokens,
         requests = excluded.requests,
         cost_usd = excluded.cost_usd,
-        updated_at = ${now}`);
+        updated_at = now()`);
   }
-  for (const rows of chunks(limits)) {
-    const recordset = jsonRecords(rows, LIMIT_COLS);
+  if (d.limits.length) {
+    const limitsJson = json(d.limits);
+    const recordset = sql`jsonb_to_recordset(${limitsJson}) AS r(provider text, account_key text, "window" text, label text,
+        used_percent numeric(7,3), used numeric(18,6), "limit" numeric(18,6), unit text, resets_at timestamptz)`;
     // Latest values: always updated for windows the user already has. New window keys are
     // admitted only while the user has fewer than MAX_LIMIT_WINDOWS_PER_USER (ranked within the
-    // batch, so one request can't overshoot; the batch transaction serializes requests).
+    // batch, so one request can't overshoot; the advisory lock above serializes requests).
     stmts.push(sql`
       INSERT INTO limit_snapshots AS s (user_id, device_id, provider_account_id, provider, account_key, "window", label,
         used_percent, used, "limit", unit, resets_at, captured_at)
-      SELECT ${userId}, ${deviceId}, pa.id, r.provider, r.account_key, r."window", COALESCE(r.label, ''),
-        r.used_percent, r.used, r."limit", COALESCE(r.unit, 'percent'), r.resets_at, ${now}
+      SELECT ${userId}, ${deviceId}::uuid, pa.id, r.provider, r.account_key, r."window", COALESCE(r.label, ''),
+        r.used_percent, r.used, r."limit", COALESCE(r.unit, 'percent'), r.resets_at, now()
       FROM (
         SELECT r.*, ex.id IS NOT NULL AS known,
           row_number() OVER (PARTITION BY ex.id IS NULL ORDER BY r.provider, r.account_key, r."window") AS rn
-        FROM ${recordset} r
+        FROM ${recordset}
         LEFT JOIN limit_snapshots ex ON ex.user_id = ${userId} AND ex.provider = r.provider
           AND ex.account_key = r.account_key AND ex."window" = r."window"
       ) r
@@ -346,7 +323,7 @@ export function buildIngestStatements(userId: string, deviceId: string, d: Parse
         "limit" = excluded."limit",
         unit = excluded.unit,
         resets_at = excluded.resets_at,
-        captured_at = ${now}`);
+        captured_at = now()`);
     // History (sparklines): compared with the window's last history row, not the snapshot.
     // Append when the window has no history yet, when values changed and the last row is at
     // least LIMIT_HISTORY_GAP_MINUTES old, or when resets_at moved (a window reset) and the last
@@ -356,38 +333,42 @@ export function buildIngestStatements(userId: string, deviceId: string, d: Parse
     stmts.push(sql`
       INSERT INTO limit_history (user_id, device_id, provider_account_id, provider, account_key, "window", label,
         used_percent, used, "limit", unit, resets_at, captured_at)
-      SELECT ${userId}, ${deviceId}, pa.id, r.provider, r.account_key, r."window", COALESCE(r.label, ''),
-        r.used_percent, r.used, r."limit", COALESCE(r.unit, 'percent'), r.resets_at, ${now}
-      FROM ${recordset} r
+      SELECT ${userId}, ${deviceId}::uuid, pa.id, r.provider, r.account_key, r."window", COALESCE(r.label, ''),
+        r.used_percent, r.used, r."limit", COALESCE(r.unit, 'percent'), r.resets_at, now()
+      FROM ${recordset}
       JOIN limit_snapshots s ON s.user_id = ${userId} AND s.provider = r.provider AND s.account_key = r.account_key
         AND s."window" = r."window"
       LEFT JOIN provider_accounts pa ON pa.user_id = ${userId} AND pa.provider = r.provider AND pa.account_key = r.account_key
-      LEFT JOIN limit_history h ON h.id = (
-        SELECT h2.id FROM limit_history h2
-        WHERE h2.user_id = ${userId} AND h2.provider = r.provider AND h2."window" = r."window"
-          AND h2.account_key = r.account_key
-        ORDER BY h2.captured_at DESC, h2.id DESC LIMIT 1)
+      LEFT JOIN LATERAL (
+        SELECT h.used_percent, h.used, h."limit", h.resets_at, h.captured_at FROM limit_history h
+        WHERE h.user_id = ${userId} AND h.provider = r.provider AND h."window" = r."window"
+          AND h.account_key = r.account_key
+        ORDER BY h.captured_at DESC LIMIT 1
+      ) h ON true
       WHERE h.captured_at IS NULL
-        OR (h.captured_at <= ${now - LIMIT_HISTORY_GAP_MINUTES * 60_000}
-          AND (h.used_percent IS NOT r.used_percent OR h.used IS NOT r.used OR h."limit" IS NOT r."limit"))
-        OR (h.captured_at <= ${now - 60_000}
+        OR (h.captured_at <= now() - make_interval(mins => ${LIMIT_HISTORY_GAP_MINUTES})
+          AND (h.used_percent IS DISTINCT FROM r.used_percent OR h.used IS DISTINCT FROM r.used
+            OR h."limit" IS DISTINCT FROM r."limit"))
+        OR (h.captured_at <= now() - interval '1 minute'
           AND ((h.resets_at IS NULL) <> (r.resets_at IS NULL)
-            OR abs(h.resets_at - r.resets_at) > 120000))`);
+            OR abs(extract(epoch FROM (h.resets_at - r.resets_at))) > 120))`);
   }
   const host = d.device.hostname?.trim().slice(0, 128);
   const os = d.device.os?.trim().slice(0, 32);
   const arch = d.device.arch?.trim().slice(0, 32);
   stmts.push(sql`
-    UPDATE devices SET last_seen_at = ${now},
+    UPDATE devices SET last_seen_at = now(),
       agent_version = COALESCE(NULLIF(${d.agentVersion}, ''), agent_version),
       hostname = COALESCE(NULLIF(${host ?? ""}, ''), hostname),
       os = COALESCE(NULLIF(${os ?? ""}, ''), os),
       arch = COALESCE(NULLIF(${arch ?? ""}, ''), arch)
-    WHERE id = ${deviceId}`);
+    WHERE id = ${deviceId}::uuid`);
   return stmts;
 }
 
-/** Execute all ingest statements as one D1 batch (one round trip, one transaction). */
+/** Execute all ingest statements in one transactional HTTP round trip. */
 export async function applyIngest(userId: string, deviceId: string, d: ParsedIngest): Promise<void> {
-  await batch(buildIngestStatements(userId, deviceId, d));
+  const stmts = buildIngestStatements(userId, deviceId, d);
+  const queries = stmts.map((s) => db.execute(s));
+  await db.batch(queries as unknown as Parameters<typeof db.batch>[0]);
 }

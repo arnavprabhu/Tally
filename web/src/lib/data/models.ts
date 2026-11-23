@@ -1,6 +1,5 @@
 import { sql } from "drizzle-orm";
 import { queryRows, num } from "@/lib/server/db-util";
-import { localTime } from "@/lib/server/sql";
 import { countedUsage } from "@/lib/server/usage-rule";
 import type { ChartData, ChartSeries } from "./overview";
 import type { Period } from "./period";
@@ -62,7 +61,7 @@ type Row = {
   reasoning: string | number;
   requests: string | number;
   cost: string | number;
-  last_hour: Date | string | number | null;
+  last_hour: Date | string | null;
 };
 
 export const modelLabel = (m: string) => m || "(unknown model)";
@@ -74,14 +73,14 @@ export async function getModelStats(
   metric: ModelMetric,
   group: ModelGroup,
 ): Promise<ModelStats> {
-  const bucket = localTime(sql`u.hour`, tz, period.from, period.to, period.granularity === "hour" ? "hour" : "day");
+  const fmt = period.granularity === "hour" ? `'YYYY-MM-DD"T"HH24'` : `'YYYY-MM-DD'`;
   const weight = metric === "tokens" ? sql`t` : sql`cost`;
 
   // Same counted-row rule as the overview. The top CHART_MODELS models (by the chart metric)
   // get their own series; every other model is folded into one "other" cell per bucket in SQL.
   const rows = await queryRows<Row>(sql`
-    WITH r AS MATERIALIZED (
-      SELECT ${bucket} AS bucket, u.hour,
+    WITH r AS (
+      SELECT to_char(u.hour AT TIME ZONE ${tz}, ${sql.raw(fmt)}) AS bucket, u.hour,
              COALESCE(u.model, '') AS model, u.provider,
              u.input_tokens, u.output_tokens, u.cache_read_tokens, u.cache_write_tokens,
              u.reasoning_tokens, u.requests, u.cost_usd,
@@ -92,7 +91,7 @@ export async function getModelStats(
     ), top AS (
       SELECT model FROM m ORDER BY ${weight} DESC, t DESC, model LIMIT ${CHART_MODELS}
     ), tbl AS (
-      SELECT 't' AS kind, NULL AS bucket, model, provider,
+      SELECT 't' AS kind, NULL::text AS bucket, model, provider,
              sum(input_tokens) AS input, sum(output_tokens) AS output,
              sum(cache_read_tokens) AS cache_read, sum(cache_write_tokens) AS cache_write,
              sum(reasoning_tokens) AS reasoning, sum(requests) AS requests, sum(cost_usd) AS cost,
@@ -103,15 +102,15 @@ export async function getModelStats(
     ), cells AS (
       SELECT 'c' AS kind, bucket,
              CASE WHEN model IN (SELECT model FROM top) THEN model ELSE ${OTHER} END AS model,
-             NULL AS provider, 0 AS input, 0 AS output, 0 AS cache_read, 0 AS cache_write, 0 AS reasoning,
-             0 AS requests, sum(${metric === "tokens" ? sql`t` : sql`cost_usd`}) AS cost, NULL AS last_hour
+             NULL::text AS provider, 0 AS input, 0 AS output, 0 AS cache_read, 0 AS cache_write, 0 AS reasoning,
+             0 AS requests, sum(${metric === "tokens" ? sql`t` : sql`cost_usd`}) AS cost, NULL::timestamptz AS last_hour
       FROM r GROUP BY 2, 3
     )
-    SELECT kind, bucket, model, provider, input, output, cache_read, cache_write,
-           reasoning, requests, cost, last_hour FROM tbl
+    SELECT kind, bucket, model, provider, input::text, output::text, cache_read::text, cache_write::text,
+           reasoning::text, requests::text, cost::text, last_hour FROM tbl
     UNION ALL
-    SELECT kind, bucket, model, provider, input, output, cache_read, cache_write,
-           reasoning, requests, cost, last_hour FROM cells`);
+    SELECT kind, bucket, model, provider, input::text, output::text, cache_read::text, cache_write::text,
+           reasoning::text, requests::text, cost::text, last_hour FROM cells`);
 
   type Acc = TokenSplit & {
     model: string;

@@ -29,7 +29,7 @@ export async function authenticateDevice(
   if (!blocked.ok) return { ok: false, response: rateLimitResponse(blocked.retryAfter) };
 
   const rows = await queryRows<{ id: string; user_id: string; name: string; hostname: string }>(sql`
-    UPDATE devices SET last_seen_at = ${Date.now()}
+    UPDATE devices SET last_seen_at = now()
     WHERE token_hash = ${sha256Hex(token)} AND revoked_at IS NULL
     RETURNING id, user_id, name, hostname`);
   const d = rows[0];

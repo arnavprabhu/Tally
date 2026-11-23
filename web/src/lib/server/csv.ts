@@ -41,19 +41,19 @@ export async function buildUsageCsv(
   const group = opts.group ?? "hour";
   const period =
     group === "hour"
-      ? sql`strftime('%Y-%m-%dT%H:00:00Z', u.hour / 1000, 'unixepoch')`
+      ? sql`to_char(u.hour AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:00:00"Z"')`
       : group === "day"
-        ? sql`u.local_day`
-        : sql`substr(u.local_day, 1, 7)`;
+        ? sql`to_char(u.local_day, 'YYYY-MM-DD')`
+        : sql`to_char(u.local_day, 'YYYY-MM')`;
   const rows = await queryRows<Record<string, unknown>>(sql`
     SELECT ${period} AS period_start,
            COALESCE(d.name, '') AS device, u.provider,
            COALESCE(NULLIF(pa.label, ''), u.account_key) AS account,
            u.model, u.project, u.source,
-           sum(u.input_tokens) AS input_tokens, sum(u.output_tokens) AS output_tokens,
-           sum(u.cache_read_tokens) AS cache_read_tokens, sum(u.cache_write_tokens) AS cache_write_tokens,
-           sum(u.reasoning_tokens) AS reasoning_tokens, sum(u.requests) AS requests,
-           round(sum(u.cost_usd), 6) AS cost_usd
+           sum(u.input_tokens)::text AS input_tokens, sum(u.output_tokens)::text AS output_tokens,
+           sum(u.cache_read_tokens)::text AS cache_read_tokens, sum(u.cache_write_tokens)::text AS cache_write_tokens,
+           sum(u.reasoning_tokens)::text AS reasoning_tokens, sum(u.requests)::text AS requests,
+           round(sum(u.cost_usd), 6)::text AS cost_usd
     FROM ${countedUsage(userId, { from: opts.from, to: opts.to, timezone: tz, includeHidden: true })} u
     LEFT JOIN devices d ON d.id = u.device_id
     LEFT JOIN provider_accounts pa ON pa.id = u.provider_account_id

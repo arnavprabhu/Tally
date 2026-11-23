@@ -1,6 +1,6 @@
 import { sql } from "drizzle-orm";
 import { z } from "zod";
-import { execute, queryRows } from "@/lib/server/db-util";
+import { queryRows } from "@/lib/server/db-util";
 import { bodyErrorResponse, jsonError, readJsonBody } from "@/lib/server/http";
 import { isAllowedPushEndpoint } from "@/lib/server/push";
 import { rateLimit, rateLimitResponse } from "@/lib/server/rate-limit";
@@ -42,11 +42,11 @@ export async function POST(req: Request) {
     RETURNING 1 AS x`);
   if (!rows.length) return jsonError(409, "endpoint_in_use");
   // Cap per user: keep the newest N (the one just written is always kept).
-  await execute(sql`
+  await queryRows(sql`
     DELETE FROM push_subscriptions WHERE user_id = ${user.id} AND id IN (
       SELECT id FROM push_subscriptions WHERE user_id = ${user.id}
-      ORDER BY (endpoint = ${p.data.endpoint}) DESC, created_at DESC LIMIT -1 OFFSET ${MAX_SUBSCRIPTIONS_PER_USER}
-    )`);
+      ORDER BY (endpoint = ${p.data.endpoint}) DESC, created_at DESC OFFSET ${MAX_SUBSCRIPTIONS_PER_USER}
+    ) RETURNING 1 AS x`);
   return Response.json({ ok: true });
 }
 
@@ -62,7 +62,7 @@ export async function DELETE(req: Request) {
     }
   }
   if (typeof endpoint !== "string" || !endpoint) return jsonError(400, "endpoint required");
-  const removed = await execute(sql`
-    DELETE FROM push_subscriptions WHERE user_id = ${user.id} AND endpoint = ${endpoint}`);
-  return Response.json({ ok: true, removed });
+  const rows = await queryRows(sql`
+    DELETE FROM push_subscriptions WHERE user_id = ${user.id} AND endpoint = ${endpoint} RETURNING 1 AS x`);
+  return Response.json({ ok: true, removed: rows.length });
 }

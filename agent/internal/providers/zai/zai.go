@@ -276,7 +276,7 @@ func modelUsage(ctx context.Context, c *apikit.Client, endpoint string, team boo
 			model := firstNonEmpty(strings.TrimSpace(m.ModelName), "unknown")
 			// The API reports one unsplit token total per model and hour; book it as input.
 			tok := core.Tokens{Input: int64(n)}
-			r.Event(model, t, tok, 0, pricing.Cost(id, model, tok), core.SourceProviderAPI)
+			r.Event(model, t, tok, 0, pricing.CostAt(id, model, t, tok), core.SourceProviderAPI)
 		}
 	}
 	return nil

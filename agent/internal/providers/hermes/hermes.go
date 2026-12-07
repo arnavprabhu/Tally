@@ -194,7 +194,7 @@ func toEvent(r row) (core.UsageEvent, routeInfo, bool) {
 		Source:     core.SourceLocalLog,
 		Tokens:     t,
 		Requests:   reqs,
-		CostUSD:    kit.CostOf(pricingProvider(provider, baseURL), model, t, recorded),
+		CostUSD:    kit.CostOf(pricingProvider(provider, baseURL), model, r.at, t, recorded),
 		DedupeKey:  r.dedupeKey(),
 	}, rt, true
 }

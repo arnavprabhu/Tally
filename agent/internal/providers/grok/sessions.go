@@ -86,7 +86,7 @@ func turnEvents(sid, ref, project string, at time.Time, u usageCounts) []core.Us
 		}
 		out = append(out, core.UsageEvent{
 			Provider: id, Model: m, Project: project, Time: at, Source: core.SourceLocalLog,
-			Tokens: tok, Requests: int(x.ModelCalls), CostUSD: kit.CostOf(id, m, tok, x.CostUsdTicks/1e10),
+			Tokens: tok, Requests: int(x.ModelCalls), CostUSD: kit.CostOf(id, m, at, tok, x.CostUsdTicks/1e10),
 			DedupeKey: "grok:" + sid + ":" + ref + ":" + m,
 		})
 	}

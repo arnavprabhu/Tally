@@ -136,7 +136,10 @@ type Env struct {
 	Now         time.Time
 	Options     map[string]string // per-provider options from config
 	Logf        func(format string, args ...any)
-	apiKey      string
+	// StateDir is the agent's state dir, for the little a provider must remember between
+	// runs (name files "<provider id>-…"). Empty when nothing should be persisted (tests).
+	StateDir string
+	apiKey   string
 }
 
 // APIKey returns the configured key for this provider (config first, then Info.EnvKeys).

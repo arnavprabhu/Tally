@@ -4,8 +4,10 @@ import (
 	_ "embed"
 	"encoding/json"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/arnavprabhu/tally/agent/internal/core"
 )
@@ -21,7 +23,8 @@ type Price struct {
 	CacheWrite *float64 `json:"cache_write,omitempty"`
 }
 
-// Table is the on-disk/embedded format (also served at /api/pricing).
+// Table is the on-disk/embedded format (also served at /api/pricing). Models and
+// Aliases are the latest values; History holds what they were before each change.
 type Table struct {
 	Version   string            `json:"version"`
 	Generated string            `json:"generated_at"`
@@ -29,6 +32,29 @@ type Table struct {
 	Unit      string            `json:"unit"`
 	Aliases   map[string]string `json:"aliases"`
 	Models    map[string]Price  `json:"models"`
+	History   History           `json:"history"`
+}
+
+// History records superseded prices and alias targets, per table key, oldest first.
+// An entry applies to usage strictly before its Until; usage at or after the last
+// entry's Until gets the latest value (or nothing, when the key has since been
+// removed). A key's first known value applies to all earlier usage, so adding a model
+// to the table prices its past usage too and needs no history entry.
+type History struct {
+	Models  map[string][]PastPrice `json:"models,omitempty"`
+	Aliases map[string][]PastAlias `json:"aliases,omitempty"`
+}
+
+// PastPrice is the price a model had for usage before Until.
+type PastPrice struct {
+	Until time.Time `json:"until"`
+	Price
+}
+
+// PastAlias is the target an alias had for usage before Until.
+type PastAlias struct {
+	Until  time.Time `json:"until"`
+	Target string    `json:"target"`
 }
 
 type lookupResult struct {
@@ -40,8 +66,9 @@ type lookupResult struct {
 var (
 	loadOnce sync.Once
 	table    *Table
-	bareKeys []string // keys without '/', longest first (for prefix fallback)
-	memo     sync.Map // provider+"\x00"+model -> lookupResult
+	bareKeys []string    // keys without '/', longest first (for prefix fallback)
+	epochs   []time.Time // every distinct History Until, ascending
+	memo     sync.Map    // epoch+"\x00"+provider+"\x00"+model -> lookupResult
 )
 
 func load() {
@@ -51,32 +78,71 @@ func load() {
 			t = &Table{Version: "invalid", Models: map[string]Price{}, Aliases: map[string]string{}}
 		}
 		table = t
-		for k := range t.Models {
-			if !strings.Contains(k, "/") && len(k) >= 4 {
-				bareKeys = append(bareKeys, k)
-			}
-		}
-		sort.Slice(bareKeys, func(i, j int) bool {
-			if len(bareKeys[i]) != len(bareKeys[j]) {
-				return len(bareKeys[i]) > len(bareKeys[j])
-			}
-			return bareKeys[i] < bareKeys[j]
-		})
+		bareKeys, epochs = index(t)
 	})
 }
 
-// Cost returns the API-equivalent USD cost of the given tokens for a model.
-// Signature is a CONTRACT; do not change. See package doc for token semantics.
-func Cost(provider, model string, t core.Tokens) float64 {
-	return costImpl(provider, model, t)
+// index sorts t's history oldest first and returns the prefix-fallback keys (every
+// bare model key the table has or ever had) and the history boundaries.
+func index(t *Table) (bare []string, bounds []time.Time) {
+	seenKey := map[string]bool{}
+	addKey := func(k string) {
+		if !seenKey[k] && !strings.Contains(k, "/") && len(k) >= 4 {
+			seenKey[k] = true
+			bare = append(bare, k)
+		}
+	}
+	seenTime := map[int64]bool{}
+	addTime := func(u time.Time) {
+		if !seenTime[u.UnixNano()] {
+			seenTime[u.UnixNano()] = true
+			bounds = append(bounds, u)
+		}
+	}
+	for k := range t.Models {
+		addKey(k)
+	}
+	for k, h := range t.History.Models {
+		addKey(k)
+		sort.SliceStable(h, func(i, j int) bool { return h[i].Until.Before(h[j].Until) })
+		for _, e := range h {
+			addTime(e.Until)
+		}
+	}
+	for _, h := range t.History.Aliases {
+		sort.SliceStable(h, func(i, j int) bool { return h[i].Until.Before(h[j].Until) })
+		for _, e := range h {
+			addTime(e.Until)
+		}
+	}
+	sort.Slice(bare, func(i, j int) bool {
+		if len(bare[i]) != len(bare[j]) {
+			return len(bare[i]) > len(bare[j])
+		}
+		return bare[i] < bare[j]
+	})
+	sort.Slice(bounds, func(i, j int) bool { return bounds[i].Before(bounds[j]) })
+	return bare, bounds
 }
 
-var costImpl = func(provider, model string, t core.Tokens) float64 {
-	p, _, ok := Lookup(provider, model)
+// CostAt returns the API-equivalent USD cost of tokens used at the given time, at the
+// price in effect then. It depends only on its arguments and the table's history, so
+// re-reading old usage after a price change gives the cost it had when first recorded.
+// See package doc for token semantics. A zero time means the latest price.
+func CostAt(provider, model string, at time.Time, t core.Tokens) float64 {
+	p, _, ok := LookupAt(provider, model, at)
 	if !ok {
 		return 0
 	}
 	return p.Cost(t)
+}
+
+// Cost prices tokens at the LATEST price, whenever they were used.
+//
+// Deprecated: usage must be priced with CostAt and the time it happened; Cost re-prices
+// old usage whenever a price changes. Kept for callers with no usage time at all.
+func Cost(provider, model string, t core.Tokens) float64 {
+	return CostAt(provider, model, time.Time{}, t)
 }
 
 // Cost prices tokens with this price (see package doc).
@@ -108,30 +174,67 @@ func Version() string { load(); return table.Version }
 // Raw returns the embedded pricing.json bytes.
 func Raw() []byte { return embedded }
 
-// Lookup resolves a model name to a price. Returns the matched table key.
+// Lookup resolves a model name to its latest price. Returns the matched table key.
 func Lookup(provider, model string) (Price, string, bool) {
+	return LookupAt(provider, model, time.Time{})
+}
+
+// LookupAt resolves a model name to the price in effect at the given time (a zero
+// time means the latest). Returns the matched table key.
+func LookupAt(provider, model string, at time.Time) (Price, string, bool) {
 	load()
-	mk := provider + "\x00" + model
+	// Every time between two history boundaries resolves alike, so memoise per epoch.
+	epoch := len(epochs)
+	if !at.IsZero() {
+		epoch = sort.Search(len(epochs), func(i int) bool { return epochs[i].After(at) })
+	}
+	mk := strconv.Itoa(epoch) + "\x00" + provider + "\x00" + model
 	if v, ok := memo.Load(mk); ok {
 		r := v.(lookupResult)
 		return r.p, r.key, r.ok
 	}
-	r := resolve(provider, model)
+	r := resolve(table, bareKeys, provider, model, at)
 	memo.Store(mk, r)
 	return r.p, r.key, r.ok
 }
 
-func resolve(provider, model string) lookupResult {
+// modelAt is the price key k had at the given time (zero = latest).
+func (t *Table) modelAt(k string, at time.Time) (Price, bool) {
+	if !at.IsZero() {
+		for _, h := range t.History.Models[k] {
+			if at.Before(h.Until) {
+				return h.Price, true
+			}
+		}
+	}
+	p, ok := t.Models[k]
+	return p, ok
+}
+
+// aliasAt is the target alias k had at the given time (zero = latest).
+func (t *Table) aliasAt(k string, at time.Time) (string, bool) {
+	if !at.IsZero() {
+		for _, h := range t.History.Aliases[k] {
+			if at.Before(h.Until) {
+				return h.Target, true
+			}
+		}
+	}
+	a, ok := t.Aliases[k]
+	return a, ok
+}
+
+func resolve(table *Table, bareKeys []string, provider, model string, at time.Time) lookupResult {
 	cands := candidates(provider, model)
 	if len(cands) == 0 {
 		return lookupResult{}
 	}
 	try := func(k string) (lookupResult, bool) {
-		if p, ok := table.Models[k]; ok {
+		if p, ok := table.modelAt(k, at); ok {
 			return lookupResult{key: k, p: p, ok: true}, true
 		}
-		if a, ok := table.Aliases[k]; ok {
-			if p, ok := table.Models[a]; ok {
+		if a, ok := table.aliasAt(k, at); ok {
+			if p, ok := table.modelAt(a, at); ok {
 				return lookupResult{key: a, p: p, ok: true}, true
 			}
 		}

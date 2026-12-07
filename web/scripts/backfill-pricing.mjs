@@ -5,8 +5,10 @@
 //   node scripts/backfill-pricing.mjs
 //
 // Only rows with cost_usd = 0 and tokens > 0 are touched, and only when the
-// current pricing table knows the model. Non-zero historical costs are never
-// rewritten; they reflect the price table version used at ingest time.
+// pricing table knows the model. Each row is priced at the rate in effect in its
+// own hour (the table's "history"), exactly as the agent does (pricing.CostAt), so
+// running this after a price change can't apply the new price to old usage.
+// Non-zero historical costs are never rewritten.
 import { config } from "dotenv";
 import { Pool } from "pg";
 import fs from "node:fs";
@@ -27,10 +29,30 @@ const table = JSON.parse(
 );
 const models = table.models ?? {};
 const aliases = table.aliases ?? {};
+const pastModels = table.history?.models ?? {};
+const pastAliases = table.history?.aliases ?? {};
 
-/** Exact bare key, alias, then the same provider's prefixed key. */
-function priceFor(provider, model) {
-  const tryKey = (k) => models[k] ?? (aliases[k] ? models[aliases[k]] : null);
+/**
+ * Value of a table key at a time: the first history entry (oldest first) that had not
+ * ended yet, else the latest value. Mirrors modelAt/aliasAt in agent/internal/pricing.
+ */
+function valueAt(past, latest, key, at) {
+  const entries = [...(past[key] ?? [])].sort((a, b) => Date.parse(a.until) - Date.parse(b.until));
+  for (const e of entries) if (at < Date.parse(e.until)) return e;
+  return latest[key] ?? null;
+}
+
+/** Exact bare key, alias, then the same provider's prefixed key, as of the row's hour. */
+function priceFor(provider, model, hour) {
+  const at = new Date(hour).getTime();
+  const modelAt = (k) => valueAt(pastModels, models, k, at);
+  const tryKey = (k) => {
+    const direct = modelAt(k);
+    if (direct) return direct;
+    const alias = valueAt(pastAliases, aliases, k, at);
+    const target = typeof alias === "string" ? alias : alias?.target;
+    return target ? modelAt(target) : null;
+  };
   return tryKey(model) ?? tryKey(`${provider}/${model}`) ?? null;
 }
 
@@ -64,7 +86,7 @@ try {
   const updates = [];
   const byModel = new Map();
   for (const r of rows) {
-    const p = priceFor(r.provider, r.model);
+    const p = priceFor(r.provider, r.model, r.hour);
     if (!p) continue;
     const cost = Math.round(costOf(p, r) * 1e6) / 1e6;
     if (cost <= 0) continue;

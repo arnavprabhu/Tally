@@ -271,7 +271,7 @@ func parseConversationDB(path string) ([]core.UsageEvent, error) {
 			Source:    core.SourceLocalLog,
 			Tokens:    t.tokens,
 			Requests:  1,
-			CostUSD:   estimateCost(model, t.tokens),
+			CostUSD:   estimateCost(model, ts, t.tokens),
 			DedupeKey: dedupeKey,
 		})
 	}
@@ -545,25 +545,25 @@ var pricingAliases = map[string]string{
 	"gpt-oss-120b-medium":        "gpt-oss-120b-maas",
 }
 
-func estimateCost(model string, tokens core.Tokens) float64 {
+func estimateCost(model string, at time.Time, tokens core.Tokens) float64 {
 	lower := strings.ToLower(strings.TrimSpace(model))
 	if alias, ok := pricingAliases[lower]; ok {
-		if c := pricing.Cost(id, alias, tokens); c > 0 {
+		if c := pricing.CostAt(id, alias, at, tokens); c > 0 {
 			return c
 		}
 	}
-	if c := pricing.Cost(id, model, tokens); c > 0 {
+	if c := pricing.CostAt(id, model, at, tokens); c > 0 {
 		return c
 	}
 	for _, suf := range []string{"-tiered", "-low", "-thinking"} {
 		if strings.HasSuffix(lower, suf) {
 			base := strings.TrimSpace(model[:len(model)-len(suf)])
 			if alias, ok := pricingAliases[strings.ToLower(base)]; ok {
-				if c := pricing.Cost(id, alias, tokens); c > 0 {
+				if c := pricing.CostAt(id, alias, at, tokens); c > 0 {
 					return c
 				}
 			}
-			if c := pricing.Cost(id, base, tokens); c > 0 {
+			if c := pricing.CostAt(id, base, at, tokens); c > 0 {
 				return c
 			}
 		}

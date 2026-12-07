@@ -207,7 +207,7 @@ func parseChat(data []byte, project string) []core.UsageEvent {
 		}
 		ev := core.UsageEvent{
 			Provider: id, Model: model, Project: project, Time: ts, Source: core.SourceLocalLog,
-			Tokens: t, Requests: 1, CostUSD: kit.CostOf(id, model, t, 0),
+			Tokens: t, Requests: 1, CostUSD: kit.CostOf(id, model, ts, t, 0),
 		}
 		if mid := kit.Str(m["id"]); mid != "" {
 			ev.DedupeKey = "gemini:" + sessionID + ":" + mid

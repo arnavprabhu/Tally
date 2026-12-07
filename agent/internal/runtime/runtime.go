@@ -128,6 +128,9 @@ func (r *Runtime) Env(p core.Provider, since time.Time, httpc *http.Client) *cor
 		Cache: fc, Since: since, Now: r.now(), Options: opts,
 		Logf: func(format string, args ...any) { r.logf("["+info.ID+"] "+format, args...) },
 	}
+	if r.Store != nil {
+		env.StateDir = r.Store.Dir
+	}
 	key, _ := r.Cfg.APIKey(info.ID, info.EnvKeys)
 	return env.WithAPIKey(key)
 }

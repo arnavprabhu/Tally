@@ -566,9 +566,10 @@ func (a *awsClient) cloudWatch(ctx context.Context, region string, start, end ti
 		if x.tok.Total() == 0 && x.reqs == 0 {
 			continue
 		}
+		at := time.Unix(k.hour, 0).UTC()
 		out = append(out, core.UsageEvent{Provider: providerID, AccountKey: acctKey, Model: k.model,
-			Time: time.Unix(k.hour, 0).UTC(), Source: core.SourceProviderAPI, Tokens: x.tok,
-			Requests: int(x.reqs + 0.5), CostUSD: pricing.Cost(providerID, k.model, x.tok)})
+			Time: at, Source: core.SourceProviderAPI, Tokens: x.tok,
+			Requests: int(x.reqs + 0.5), CostUSD: pricing.CostAt(providerID, k.model, at, x.tok)})
 	}
 	sortEvents(out)
 	return out, nil

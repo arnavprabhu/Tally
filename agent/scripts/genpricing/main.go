@@ -2,6 +2,17 @@
 // model_prices_and_context_window.json plus scripts/pricing-overrides.json.
 //
 //	go run ./scripts/genpricing -in litellm.json -overrides scripts/pricing-overrides.json -out internal/pricing/pricing.json
+//
+// The table it replaces (-prev, by default the existing -out file) is not discarded:
+// every price or alias that changed or disappeared is appended to the new table's
+// "history" with until = now, so usage from before this run keeps its old price (see
+// pricing.Supersede). Regenerating is therefore safe at any time; never start from an
+// empty -out file.
+//
+// To rebuild the history from saved snapshots of the table (oldest first), each change
+// taking effect at the generated_at of the snapshot that introduced it:
+//
+//	go run ./scripts/genpricing -replay old1.json,old2.json,current.json -out internal/pricing/pricing.json
 package main
 
 import (
@@ -85,7 +96,13 @@ func main() {
 	in := flag.String("in", "", "LiteLLM model_prices_and_context_window.json")
 	ovPath := flag.String("overrides", "scripts/pricing-overrides.json", "overrides json")
 	out := flag.String("out", "internal/pricing/pricing.json", "output path")
+	prevPath := flag.String("prev", "", "table being replaced, whose prices become history (default: the -out file)")
+	replay := flag.String("replay", "", "comma-separated table snapshots, oldest first: rebuild history from them instead of generating")
 	flag.Parse()
+	if *replay != "" {
+		replayTables(strings.Split(*replay, ","), *out)
+		return
+	}
 	if *in == "" {
 		fmt.Fprintln(os.Stderr, "-in required")
 		os.Exit(2)
@@ -240,45 +257,122 @@ func main() {
 		aliases["opusplan"] = t
 	}
 
-	// Serialize deterministically: one model per line.
-	mk := make([]string, 0, len(models))
-	for k := range models {
-		mk = append(mk, k)
+	now := time.Now().UTC().Truncate(time.Second)
+	next := &pricing.Table{Models: models, Aliases: aliases}
+	if *prevPath == "" {
+		*prevPath = *out
 	}
-	sort.Strings(mk)
+	nHist := 0
+	if b, err := os.ReadFile(*prevPath); err == nil {
+		var prev pricing.Table
+		must(json.Unmarshal(b, &prev))
+		before := historyLen(prev.History)
+		pricing.Supersede(&prev, next, now)
+		nHist = historyLen(next.History) - before
+	} else if !os.IsNotExist(err) {
+		must(err)
+	} else {
+		fmt.Fprintf(os.Stderr, "warning: no previous table at %s: starting with an empty price history\n", *prevPath)
+	}
+	version := write(*out, next, now)
+	fmt.Printf("wrote %s: %d models (%d derived, %d from overrides), %d aliases, %d superseded prices/aliases moved to history, version %s\n",
+		*out, len(models), nDerived, nOv, len(aliases), nHist, version)
+}
+
+func historyLen(h pricing.History) int {
+	n := 0
+	for _, e := range h.Models {
+		n += len(e)
+	}
+	for _, e := range h.Aliases {
+		n += len(e)
+	}
+	return n
+}
+
+// replayTables folds table snapshots (oldest first) into the last one, dating each
+// change at the generated_at of the snapshot that introduced it.
+func replayTables(paths []string, out string) {
+	var acc *pricing.Table
+	var at time.Time
+	for _, p := range paths {
+		b, err := os.ReadFile(strings.TrimSpace(p))
+		must(err)
+		t := &pricing.Table{}
+		must(json.Unmarshal(b, t))
+		at, err = time.Parse(time.RFC3339, t.Generated)
+		if err != nil {
+			must(fmt.Errorf("%s: generated_at: %w", p, err))
+		}
+		if acc != nil {
+			pricing.Supersede(acc, t, at)
+		}
+		acc = t
+	}
+	if acc == nil {
+		must(fmt.Errorf("-replay needs at least one table"))
+	}
+	version := write(out, acc, at)
+	fmt.Printf("wrote %s: %d models, %d aliases, %d history entries, version %s\n",
+		out, len(acc.Models), len(acc.Aliases), historyLen(acc.History), version)
+}
+
+// lines serializes a map deterministically, one key per line.
+func lines[V any](m map[string]V, indent string) []byte {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
 	var body bytes.Buffer
-	for i, k := range mk {
+	for i, k := range keys {
 		kb, _ := json.Marshal(k)
-		pb, _ := json.Marshal(models[k])
-		body.WriteString("    ")
+		vb, _ := json.Marshal(m[k])
+		body.WriteString(indent)
 		body.Write(kb)
 		body.WriteString(": ")
-		body.Write(pb)
-		if i < len(mk)-1 {
+		body.Write(vb)
+		if i < len(keys)-1 {
 			body.WriteString(",")
 		}
 		body.WriteString("\n")
 	}
-	ab, _ := json.MarshalIndent(aliases, "  ", "  ")
+	return body.Bytes()
+}
+
+// write serializes t to path (version = generation date + content hash) and returns
+// the version.
+func write(path string, t *pricing.Table, now time.Time) string {
+	body := lines(t.Models, "    ")
+	ab, _ := json.MarshalIndent(t.Aliases, "  ", "  ")
+	histModels := lines(t.History.Models, "      ")
+	histAliases := lines(t.History.Aliases, "      ")
 	h := sha256.New()
-	h.Write(body.Bytes())
+	h.Write(body)
 	h.Write(ab)
+	h.Write(histModels)
+	h.Write(histAliases)
 	sum := hex.EncodeToString(h.Sum(nil))[:8]
-	now := time.Now().UTC()
 	version := now.Format("2006.01.02") + "-" + sum
 
 	var buf bytes.Buffer
 	fmt.Fprintf(&buf, "{\n  \"version\": %q,\n  \"generated_at\": %q,\n", version, now.Format(time.RFC3339))
 	fmt.Fprintf(&buf, "  \"source\": %q,\n", "LiteLLM model_prices_and_context_window.json + CodexBar fallbacks")
-	fmt.Fprintf(&buf, "  \"unit\": %q,\n", "usd_per_token; missing cache_read/cache_write = input rate; reasoning priced as output")
+	fmt.Fprintf(&buf, "  \"unit\": %q,\n", "usd_per_token; missing cache_read/cache_write = input rate; reasoning priced as output; history = superseded values, each applying to usage before its until")
 	fmt.Fprintf(&buf, "  \"aliases\": %s,\n  \"models\": {\n", ab)
-	buf.Write(body.Bytes())
-	buf.WriteString("  }\n}\n")
+	buf.Write(body)
+	buf.WriteString("  },\n  \"history\": {\n    \"aliases\": {\n")
+	buf.Write(histAliases)
+	buf.WriteString("    },\n    \"models\": {\n")
+	buf.Write(histModels)
+	buf.WriteString("    }\n  }\n}\n")
 	var check pricing.Table
 	must(json.Unmarshal(buf.Bytes(), &check))
-	must(os.WriteFile(*out, buf.Bytes(), 0o644))
-	fmt.Printf("wrote %s: %d models (%d derived, %d from overrides), %d aliases, version %s\n",
-		*out, len(models), nDerived, nOv, len(aliases), version)
+	if len(check.Models) != len(t.Models) || historyLen(check.History) != historyLen(t.History) {
+		must(fmt.Errorf("serialized table does not round-trip"))
+	}
+	must(os.WriteFile(path, buf.Bytes(), 0o644))
+	return version
 }
 
 func must(err error) {

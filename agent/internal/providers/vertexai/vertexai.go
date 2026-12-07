@@ -508,9 +508,10 @@ func buildEvents(tokSeries, invSeries []timeSeries, acctKey string) []core.Usage
 		if a.tok.Total() == 0 && a.reqs == 0 {
 			continue
 		}
+		at := time.Unix(k.hour, 0).UTC()
 		out = append(out, core.UsageEvent{Provider: providerID, AccountKey: acctKey, Model: k.model,
-			Time: time.Unix(k.hour, 0).UTC(), Source: core.SourceProviderAPI, Tokens: a.tok,
-			Requests: int(a.reqs), CostUSD: pricing.Cost(providerID, k.model, a.tok)})
+			Time: at, Source: core.SourceProviderAPI, Tokens: a.tok,
+			Requests: int(a.reqs), CostUSD: pricing.CostAt(providerID, k.model, at, a.tok)})
 	}
 	sort.Slice(out, func(i, j int) bool {
 		if !out[i].Time.Equal(out[j].Time) {

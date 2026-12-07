@@ -18,7 +18,7 @@ Rules every provider follows:
   moving history to a different account later would double count.
 - Projects are always `core.ProjectName(cwd)` (basename only).
 - Cost uses the cost the tool recorded when it's > 0 (OpenCode/Kilo/Pi record API-rate cost).
-  Otherwise it uses `pricing.Cost`. Multi-backend agents pass the backend id
+  Otherwise it uses `pricing.CostAt`. Multi-backend agents pass the backend id
   (e.g. `openrouter`, `bedrock`) via `cliagentkit.PricingProvider`, so hosted-route prices are
   used.
 - Token buckets are disjoint: input excludes cache reads; output excludes reasoning

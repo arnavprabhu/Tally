@@ -365,15 +365,16 @@ func usageEvents(buckets []bucket, accountKey string) []core.UsageEvent {
 		if a.tok.Total() == 0 && a.reqs == 0 {
 			continue
 		}
+		at := time.Unix(k.day, 0).UTC()
 		out = append(out, core.UsageEvent{
 			Provider:   providerID,
 			AccountKey: accountKey,
 			Model:      k.model,
-			Time:       time.Unix(k.day, 0).UTC(),
+			Time:       at,
 			Source:     core.SourceProviderAPI,
 			Tokens:     a.tok,
 			Requests:   int(a.reqs),
-			CostUSD:    pricing.Cost(providerID, k.model, a.tok),
+			CostUSD:    pricing.CostAt(providerID, k.model, at, a.tok),
 		})
 	}
 	sortEvents(out)

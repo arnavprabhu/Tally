@@ -8,7 +8,10 @@
 //     OAuth login, or OPENCODE_API_KEY / `tally keys set opencodego`.
 //
 // Prices for the API-equivalent cost come from GET /inference/go/v1/models (public, live),
-// falling back to the embedded pricing table for models it doesn't list. The usage and
+// falling back to the embedded pricing table for models it doesn't list. Each live price
+// is journaled with the time it was first seen (opencodego-prices.json in the state dir),
+// and usage is priced at the rate in effect when it happened: a catalog price change
+// applies to usage from then on, never to rows already counted. The usage and
 // models endpoints are the documented OpenCode Go endpoints (opencode.ai/docs/console/go
 // § Endpoints). The key normally lives in OpenCode's own store; nothing extra needs to be
 // configured in Tally.
@@ -20,6 +23,7 @@ import (
 	"errors"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/arnavprabhu/tally/agent/internal/core"
 	"github.com/arnavprabhu/tally/agent/internal/pricing"
@@ -82,18 +86,18 @@ func (provider) Collect(ctx context.Context, env *core.Env) (*core.Result, error
 	if err != nil {
 		errs = append(errs, err)
 	}
-	var prices priceMap
+	var prices *pricing.Journal
 	for _, r := range rows {
 		if r.ProviderID == "opencode-go" {
 			// The Go model catalog is public and authoritative for these models; it also
 			// covers new models before they reach the embedded pricing table.
-			prices = fetchPrices(ctx, env)
+			prices = livePrices(ctx, env)
 			break
 		}
 	}
 	res.Events = kit.FilterSince(env, kit.OpenCodeEventsPriced(id, rows, func(r kit.OpenCodeRow) bool {
 		return r.ProviderID == "opencode-go"
-	}, prices.lookup))
+	}, func(model string, at time.Time) (pricing.Price, bool) { return lookupPrice(prices, model, at) }))
 
 	token, explicit := resolveToken(ctx, env)
 	if token != "" {
@@ -182,13 +186,35 @@ func parseUsage(body map[string]any, env *core.Env) []core.Limit {
 // the CLI records, plus their canonical spellings.
 type priceMap map[string]pricing.Price
 
-func (m priceMap) lookup(model string) (pricing.Price, bool) {
+const journalFile = id + "-prices.json"
+
+// livePrices fetches the catalog and folds it into the persisted price journal. When
+// the catalog is unreachable the journal still answers with the last prices seen, so a
+// failed fetch can't flip a bucket to a different rate. Without a state dir (tests)
+// the journal lives for this run only.
+func livePrices(ctx context.Context, env *core.Env) *pricing.Journal {
+	j := &pricing.Journal{}
+	path := ""
+	if env.StateDir != "" {
+		path = filepath.Join(env.StateDir, journalFile)
+		j = pricing.LoadJournal(path)
+	}
+	if live := fetchPrices(ctx, env); live != nil && j.Observe(env.Now, live) && path != "" {
+		if err := j.Save(path); err != nil && env.Logf != nil {
+			env.Logf("opencodego: saving price journal: %v", err)
+		}
+	}
+	return j
+}
+
+// lookupPrice is the journaled price of model for usage at the given time.
+func lookupPrice(j *pricing.Journal, model string, at time.Time) (pricing.Price, bool) {
 	model = strings.ToLower(strings.TrimSpace(model))
-	if model == "" {
+	if j == nil || model == "" {
 		return pricing.Price{}, false
 	}
 	for _, k := range []string{model, pricing.Canonical(model)} {
-		if p, ok := m[k]; ok {
+		if p, ok := j.PriceAt(k, at); ok {
 			return p, true
 		}
 	}
@@ -217,7 +243,8 @@ type goModelList struct {
 }
 
 // fetchPrices reads GET /inference/go/v1/models (public). Prices there are USD per 1M
-// tokens; the table stores USD per token. Failures keep the embedded pricing table.
+// tokens; the table stores USD per token. On failure it returns nil and the caller
+// keeps the prices already journaled (or the embedded pricing table when there are none).
 func fetchPrices(ctx context.Context, env *core.Env) priceMap {
 	var body goModelList
 	if err := kit.FetchJSON(ctx, env.HTTP, "GET", modelsURL, nil, nil, &body); err != nil {

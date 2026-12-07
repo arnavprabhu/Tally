@@ -58,7 +58,7 @@ func fakePrice(t *testing.T) {
 	t.Helper()
 	old := priceFn
 	// $1/M input, $10/M output, $0.1/M cache read, $1.25/M cache write (5m).
-	priceFn = func(_, _ string, tk core.Tokens) float64 {
+	priceFn = func(_, _ string, _ time.Time, tk core.Tokens) float64 {
 		return (float64(tk.Input)*1 + float64(tk.Output)*10 + float64(tk.CacheRead)*0.1 + float64(tk.CacheWrite)*1.25) / 1e6
 	}
 	t.Cleanup(func() { priceFn = old })

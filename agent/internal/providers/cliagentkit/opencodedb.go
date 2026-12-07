@@ -269,8 +269,9 @@ func OpenCodeEvents(provider string, rows []OpenCodeRow, keep func(OpenCodeRow) 
 }
 
 // OpenCodeEventsPriced is OpenCodeEvents with an optional live price override for
-// models the embedded table may not know. A row's recorded cost still wins.
-func OpenCodeEventsPriced(provider string, rows []OpenCodeRow, keep func(OpenCodeRow) bool, price func(model string) (pricing.Price, bool)) []core.UsageEvent {
+// models the embedded table may not know. price must return the rate in effect at the
+// given time, not simply the current one. A row's recorded cost still wins.
+func OpenCodeEventsPriced(provider string, rows []OpenCodeRow, keep func(OpenCodeRow) bool, price func(model string, at time.Time) (pricing.Price, bool)) []core.UsageEvent {
 	var out []core.UsageEvent
 	for _, r := range rows {
 		if keep != nil && !keep(r) {
@@ -287,9 +288,9 @@ func OpenCodeEventsPriced(provider string, rows []OpenCodeRow, keep func(OpenCod
 		if r.PartID != "" {
 			key += ":" + r.PartID
 		}
-		cost := CostOf(PricingProvider(r.ProviderID, provider), model, r.Tokens, r.Cost)
+		cost := CostOf(PricingProvider(r.ProviderID, provider), model, r.Time, r.Tokens, r.Cost)
 		if price != nil && !(r.Cost > 0) {
-			if p, ok := price(model); ok {
+			if p, ok := price(model, r.Time); ok {
 				cost = p.Cost(r.Tokens)
 			}
 		}

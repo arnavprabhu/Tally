@@ -162,7 +162,7 @@ func checkSteps(t *testing.T, res *core.Result, home string) {
 	if a.Tokens != (core.Tokens{Input: 1000, Output: 200, Reasoning: 50, CacheRead: 9000}) || a.Requests != 1 {
 		t.Errorf("a tokens: %+v", a.Tokens)
 	}
-	if want := pricing.Cost("openai", "gpt-6.1-sol", a.Tokens); want <= 0 || a.CostUSD != want {
+	if want := pricing.CostAt("openai", "gpt-6.1-sol", a.Time, a.Tokens); want <= 0 || a.CostUSD != want {
 		t.Errorf("a cost %v, want openai list price %v", a.CostUSD, want)
 	}
 	if a.Project != "Tally" || ev["b"].Project != "Tally" {

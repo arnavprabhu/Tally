@@ -252,7 +252,7 @@ func parseRollout(r io.Reader) ([]core.UsageEvent, error) {
 			Source:    core.SourceLocalLog,
 			Tokens:    tok,
 			Requests:  1,
-			CostUSD:   pricing.Cost(providerID, mdl, tok),
+			CostUSD:   pricing.CostAt(providerID, mdl, ts, tok),
 			DedupeKey: key,
 		})
 	}

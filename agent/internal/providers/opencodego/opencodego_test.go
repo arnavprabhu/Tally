@@ -124,3 +124,72 @@ func TestLegacyAuthJSON(t *testing.T) {
 		t.Error("legacy key should detect")
 	}
 }
+
+// A catalog price change must only affect usage from the moment it is seen: rows that
+// were already priced keep their rate on every later sync, and a failed catalog fetch
+// doesn't change anything either.
+func TestLivePriceChangeKeepsOldUsage(t *testing.T) {
+	dir := t.TempDir()
+	env := kittest.Env(t, dir)
+	env.StateDir = filepath.Join(dir, "state")
+	db := filepath.Join(dir, "opencode.db")
+	row := func(id string, at time.Time) string {
+		ms := kittest.Ms(at)
+		return fmt.Sprintf(`INSERT INTO message VALUES (%q,'s1',%d,%d,'{"role":"assistant","providerID":"opencode-go","modelID":"brand-new","cost":0,"time":{"created":%d},"tokens":{"input":1000000,"output":0,"reasoning":0,"cache":{"read":0,"write":0}}}')`, id, ms, ms, ms)
+	}
+	stmts := append([]string{}, kittest.OpenCodeSchema...)
+	stmts = append(stmts, `INSERT INTO session VALUES ('s1','/Users/x/proj')`, row("m1", kittest.Now.Add(-time.Hour)))
+	kittest.SQL(t, db, stmts...)
+	env.Options["db_path"] = db
+	catalog := func(price string) string {
+		return `{"data":[{"id":"brand-new","cost":{"text":{"input":{"price":` + price + `},"output":{"price":10}}}}]}`
+	}
+	costs := func() []float64 {
+		t.Helper()
+		res, err := (provider{}).Collect(context.Background(), env)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []float64
+		for _, e := range res.Events {
+			out = append(out, e.CostUSD)
+		}
+		return out
+	}
+	eq := func(got []float64, want ...float64) bool {
+		if len(got) != len(want) {
+			return false
+		}
+		for i := range got {
+			if got[i] < want[i]-1e-9 || got[i] > want[i]+1e-9 {
+				return false
+			}
+		}
+		return true
+	}
+
+	serveGoAPI(t, `{"usage":{}}`, catalog("1"))
+	if got := costs(); !eq(got, 1) {
+		t.Fatalf("first sync: %v, want [1]", got)
+	}
+
+	// A week later the catalog halves the price and there is one new message.
+	env.Now = kittest.Now.Add(7 * 24 * time.Hour)
+	kittest.SQL(t, db, row("m2", env.Now.Add(-time.Minute)))
+	serveGoAPI(t, `{"usage":{}}`, catalog("0.5"))
+	if got := costs(); !eq(got, 1, 1) {
+		// m2 predates the sync that first saw the new price, so it is still $1.
+		t.Fatalf("sync that sees the change: %v, want [1 1]", got)
+	}
+	env.Now = env.Now.Add(time.Hour)
+	kittest.SQL(t, db, row("m3", env.Now.Add(-time.Minute)))
+	if got := costs(); !eq(got, 1, 1, 0.5) {
+		t.Fatalf("after the change: %v, want [1 1 0.5]", got)
+	}
+
+	// Catalog unreachable: the journal still answers, nothing is re-priced.
+	modelsURL = "http://127.0.0.1:1/v1/models"
+	if got := costs(); !eq(got, 1, 1, 0.5) {
+		t.Fatalf("catalog down: %v, want [1 1 0.5]", got)
+	}
+}

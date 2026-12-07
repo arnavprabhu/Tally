@@ -2,6 +2,8 @@
 # Regenerate agent/internal/pricing/pricing.json from LiteLLM's price table and copy it
 # to web/public/pricing.json (served by GET /api/pricing).
 #   usage: scripts/update-pricing.sh [path-to-litellm.json]
+# The existing pricing.json is the input for the price history: every price this run
+# changes or drops is kept under "history" and stays in effect for usage before now.
 set -eu
 cd "$(dirname "$0")/.."
 AGENT_DIR=$(pwd)

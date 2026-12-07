@@ -211,10 +211,15 @@ The database currently holds 89 distinct model names.
 Pricing is the LiteLLM table plus CodexBar fallbacks, refreshed with
 `agent/scripts/update-pricing.sh` (or `make pricing` in `agent/`), which writes
 `agent/internal/pricing/pricing.json` and copies it to `web/public/pricing.json` for
-`GET /api/pricing`. Current version `2026.12.04-155abb65`, 3,730 models; agents embed the
+`GET /api/pricing`. Current version `2026.12.04-c44b7c96`, 3,730 models; agents embed the
 same table at build time, so rebuild and reinstall them after a refresh. Historical rows
 with `cost_usd = 0`, tokens and a known price can be repriced with
 `pnpm db:backfill-pricing` — only those rows are touched.
+
+Prices are dated: the table keeps every superseded price in `history` with the time it
+stopped applying, and usage is always priced at the rate in effect when it happened. A
+price change therefore only affects new usage; re-syncing old usage (`tally sync --full`,
+a reinstall, another machine) reproduces the cost it already has. See SPEC.md § Pricing.
 
 ### Versioning and releases
 

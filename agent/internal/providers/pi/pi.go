@@ -225,6 +225,6 @@ func assistantEvent(entry, msg map[string]any, cur modelCtx) (core.UsageEvent, b
 		Source:   core.SourceLocalLog,
 		Tokens:   t,
 		Requests: 1,
-		CostUSD:  kit.CostOf(kit.PricingProvider(backend, id), model, t, recorded),
+		CostUSD:  kit.CostOf(kit.PricingProvider(backend, id), model, ts, t, recorded),
 	}, true
 }

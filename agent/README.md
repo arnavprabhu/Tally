@@ -49,7 +49,7 @@ automatically on any commit that changes shipped agent code; bump MINOR/MAJOR yo
 | `cmd/tally` | entrypoint; `main.version` / `main.defaultServer` set by `-ldflags -X` |
 | `internal/core` | provider contract (read-only) |
 | `internal/providers/<id>` | provider plugins, blank-imported by `internal/providers/all` |
-| `internal/pricing` | embedded `pricing.json`, `Cost()`, model-name normalisation |
+| `internal/pricing` | embedded `pricing.json` with price history, `CostAt()`, model-name normalisation |
 | `internal/runtime` | provider orchestration, dedupe, hour bucketing, ledger merge, upload |
 | `internal/upload` | HTTP client: device login, ingest (chunked + retried), agent config |
 | `internal/cache` | `core.FileCache` impl (gob, keyed by provider+path+size+mtime) |
@@ -71,7 +71,8 @@ automatically on any commit that changes shipped agent code; bump MINOR/MAJOR yo
 - `Result.Replace=false`: each bucket field is merged as `max(previous, new)` so partial runs
   (timeouts, rotated logs, truncated API windows) never shrink a reported bucket.
   `Result.Replace=true`: the event totals overwrite their buckets (authoritative vendor numbers).
-- If `CostUSD` is 0 and the source isn't `billing_api`, the runtime fills it with `pricing.Cost`.
+- If `CostUSD` is 0 and the source isn't `billing_api`, the runtime fills it with `pricing.CostAt`
+  at the event's time.
 - `Project` is reduced to a basename; empty `Model` becomes `unknown`.
 - Only buckets whose hash changed since the last accepted upload are sent (ledger kept 120 days).
   Limits and accounts are sent on every sync. ≤5000 usage rows / ≤500 limits per request.
@@ -82,13 +83,16 @@ automatically on any commit that changes shipped agent code; bump MINOR/MAJOR yo
 
 `internal/pricing/pricing.json` is generated from LiteLLM's model price table plus CodexBar
 fallbacks by `scripts/update-pricing.sh` (or `make pricing`); it also copies the file to
-`web/public/pricing.json` for `GET /api/pricing`. Current version `2026.12.04-155abb65`,
+`web/public/pricing.json` for `GET /api/pricing`. Current version `2026.12.04-c44b7c96`,
 3,730 models. The table is embedded in the binary, so after a refresh run
 `make release` (or `pnpm build:agent` in `web/`) and reinstall the agents on the Mac,
 `tally-server` and `linux-box`.
 
-`pricing.Cost(provider, model, tokens)`: `Input` = uncached prompt tokens, `CacheRead`,
-`CacheWrite`, `Output`, and `Reasoning` (priced at the output rate; only for reasoning
+`pricing.CostAt(provider, model, at, tokens)` prices tokens at the rate in effect at `at`, the
+time the usage happened. The table keeps every superseded price in `history` (maintained by
+the generator on each refresh), so a price change only affects later usage and re-reading old
+logs reproduces their original cost; see the package doc. Token fields: `Input` = uncached
+prompt tokens, `CacheRead`, `CacheWrite`, `Output`, and `Reasoning` (priced at the output rate; only for reasoning
 tokens NOT already in `Output` — Codex/OpenAI include them in output, so leave Reasoning 0
 or subtract). Missing cache rates fall back to the input rate; long-context tiers are not
 applied; unknown models cost 0. Lookup normalises route prefixes (`openai/`, `openrouter/x/`,

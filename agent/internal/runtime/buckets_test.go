@@ -207,3 +207,25 @@ func TestAuthoritativeZeroCorrection(t *testing.T) {
 		t.Fatal("non-authoritative zero kept")
 	}
 }
+
+// An event the provider left unpriced is priced at the rate in effect when it happened,
+// not the rate at sync time: re-collecting it after a price change (a full re-sync, a
+// new machine reading old logs) yields the same bucket as before. gpt-5.6 went from
+// $4/$20 to $5/$30 per million in the 2026-12-04 pricing table.
+func TestNormalizeEventPricesAtEventTime(t *testing.T) {
+	change := time.Date(2026, 12, 4, 23, 59, 26, 0, time.UTC)
+	price := func(at time.Time) float64 {
+		t.Helper()
+		e := core.UsageEvent{Provider: "codex", Model: "gpt-5.6", Time: at, Tokens: core.Tokens{Input: 1_000_000, Output: 1_000_000}, Requests: 1}
+		if !NormalizeEvent(&e, "codex", at.Add(-time.Hour), at.Add(time.Hour), false) {
+			t.Fatal("event dropped")
+		}
+		return e.CostUSD
+	}
+	if got := price(change.Add(-72 * time.Hour)); got < 23.999 || got > 24.001 {
+		t.Errorf("usage before the change: $%g, want $24", got)
+	}
+	if got := price(change.Add(24 * time.Hour)); got < 34.999 || got > 35.001 {
+		t.Errorf("usage after the change: $%g, want $35", got)
+	}
+}

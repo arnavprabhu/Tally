@@ -69,7 +69,7 @@ func NormalizeEvent(e *core.UsageEvent, providerID string, minTime, maxTime time
 		return authoritative && IsVendorSource(e.Source)
 	}
 	if e.CostUSD == 0 && e.Source != core.SourceBillingAPI && e.Tokens.Total() > 0 {
-		e.CostUSD = pricing.Cost(e.Provider, e.Model, e.Tokens)
+		e.CostUSD = pricing.CostAt(e.Provider, e.Model, e.Time, e.Tokens)
 	}
 	return true
 }

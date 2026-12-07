@@ -204,7 +204,7 @@ func aggregate(evs []usageEvent, acct string, since time.Time) []core.UsageEvent
 		if e.CostCents != nil {
 			u.CostUSD += *e.CostCents / 100
 		} else {
-			u.CostUSD += pricing.Cost(id, e.Model, e.Tokens)
+			u.CostUSD += pricing.CostAt(id, e.Model, t, e.Tokens)
 		}
 	}
 	out := make([]core.UsageEvent, 0, len(agg))

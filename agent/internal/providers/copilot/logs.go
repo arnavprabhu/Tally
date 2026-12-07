@@ -38,7 +38,7 @@ func event(model, project, dedupe string, t core.Tokens, requests int, ts any) (
 	}
 	return core.UsageEvent{
 		Provider: id, Model: model, Project: project, Time: when, Source: core.SourceLocalLog,
-		Tokens: t, Requests: requests, CostUSD: kit.CostOf(id, model, t, 0), DedupeKey: dedupe,
+		Tokens: t, Requests: requests, CostUSD: kit.CostOf(id, model, when, t, 0), DedupeKey: dedupe,
 	}, true
 }
 

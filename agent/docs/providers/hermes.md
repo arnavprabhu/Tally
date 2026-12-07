@@ -31,7 +31,7 @@ rotate away (5 MB × 3).
 | `Time` | `first_seen`, or `sessions.started_at` if that is missing. **Stable slot:** the row only grows, so the max-merged hour bucket grows with it and never double counts. Using `last_seen` would move a growing row into new hours, and the max-merge would keep it in the old ones too. |
 | tokens | input = `input_tokens` (Hermes' canonical uncached input, which excludes cache read/write), cache read/write as stored. Reasoning is a subset of output in Hermes (OpenAI semantics), so it is split out with `SplitReasoning`: output−reasoning plus reasoning. |
 | `Requests` | `api_call_count` |
-| `CostUSD` | `actual_cost_usd` when > 0, else `estimated_cost_usd` when > 0. Otherwise `pricing.Cost` with the upstream route (`openrouter`, `anthropic`, `openai`, …). Subscription routes (`cost_status=included`) therefore show API-equivalent value. |
+| `CostUSD` | `actual_cost_usd` when > 0, else `estimated_cost_usd` when > 0. Otherwise `pricing.CostAt` with the upstream route (`openrouter`, `anthropic`, `openai`, …). Subscription routes (`cost_status=included`) therefore show API-equivalent value. |
 | `Project` | basename of `git_repo_root`, else of `cwd` |
 | `Model` | as recorded (e.g. `claude-opus-5-5`, `z-ai/glm-5.3-flash`, `cline-pass/…`) |
 | route | the row's `billing_provider` / `billing_base_url`. **Aux rows recorded with neither** (route auto-detection sometimes stores an empty route, e.g. a ChatGPT title call) take the route of the session's earliest main-loop row for the same model, else the session's route if it names the same model. Without this they fell into an `Unknown route` API account. The `DedupeKey` keeps the recorded (empty) route. |

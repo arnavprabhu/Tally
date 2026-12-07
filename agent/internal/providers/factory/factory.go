@@ -157,7 +157,7 @@ func sessionEvent(s settings, sessionID, cwd string, when time.Time) (core.Usage
 	return core.UsageEvent{
 		Provider: id, Model: model, Project: core.ProjectName(cwd), Time: when,
 		Source: core.SourceLocalLog, Tokens: t, Requests: 1,
-		CostUSD: kit.CostOf(id, model, t, 0), DedupeKey: "factory:" + sessionID,
+		CostUSD: kit.CostOf(id, model, when, t, 0), DedupeKey: "factory:" + sessionID,
 	}, true
 }
 

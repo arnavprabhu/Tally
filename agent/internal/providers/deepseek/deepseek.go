@@ -214,7 +214,7 @@ func fetchUsage(ctx context.Context, env *core.Env, token string, r *apikit.Resu
 		src := core.SourceBillingAPI
 		if !costOK {
 			src = core.SourceProviderAPI
-			cost = pricingCost(k.model, tk)
+			cost = pricing.CostAt(id, k.model, k.day, tk)
 		}
 		if tk.Total() == 0 && reqs[k] == 0 && cost == 0 {
 			continue
@@ -256,5 +256,3 @@ func platformErr(v any) error {
 	}
 	return nil
 }
-
-func pricingCost(model string, t core.Tokens) float64 { return pricing.Cost(id, model, t) }

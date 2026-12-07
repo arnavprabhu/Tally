@@ -245,7 +245,7 @@ func parseLine(line []byte) (row, string, bool) {
 		DedupeKey: key,
 	}
 	if !incomplete {
-		ev.CostUSD = cost(norm, tok, oneHour)
+		ev.CostUSD = cost(norm, ev.Time, tok, oneHour)
 	}
 	return row{ev: ev, incomplete: incomplete, cwd: l.Cwd}, key, true
 }
@@ -262,17 +262,18 @@ func isSynthetic(model string) bool {
 	return m == "<synthetic>" || m == "synthetic" || strings.HasPrefix(m, "<synthetic")
 }
 
-// cost prices the tokens via the shared table. pricing.Cost charges CacheWrite at the 5-minute
-// cache-write rate (1.25× input); CodexBar prices 1-hour cache writes at 2× input, so add the
-// 0.75× input premium for the ephemeral_1h share.
+// cost prices the tokens via the shared table, at the rates in effect when they were used.
+// pricing.CostAt charges CacheWrite at the 5-minute cache-write rate (1.25× input); CodexBar
+// prices 1-hour cache writes at 2× input, so add the 0.75× input premium for the ephemeral_1h
+// share.
 // priceFn is swappable in tests.
-var priceFn = pricing.Cost
+var priceFn = pricing.CostAt
 
-func cost(model string, t core.Tokens, oneHourCacheWrite int64) float64 {
-	c := priceFn(providerID, model, t)
+func cost(model string, at time.Time, t core.Tokens, oneHourCacheWrite int64) float64 {
+	c := priceFn(providerID, model, at, t)
 	if oneHourCacheWrite > 0 {
 		const probe = 1_000_000
-		inputRate := priceFn(providerID, model, core.Tokens{Input: probe}) / probe
+		inputRate := priceFn(providerID, model, at, core.Tokens{Input: probe}) / probe
 		c += float64(oneHourCacheWrite) * inputRate * 0.75
 	}
 	return c

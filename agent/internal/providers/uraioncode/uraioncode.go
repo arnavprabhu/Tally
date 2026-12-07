@@ -127,7 +127,7 @@ func toEvent(r row, rt route, home string) (core.UsageEvent, bool) {
 	}
 	cost := 0.0
 	if rt.billing != core.BillingFree {
-		cost = kit.CostOf(rt.pricing, model, t, r.cost)
+		cost = kit.CostOf(rt.pricing, model, r.at, t, r.cost)
 	}
 	return core.UsageEvent{
 		Provider:   id,

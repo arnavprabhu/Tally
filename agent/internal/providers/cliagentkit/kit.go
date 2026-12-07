@@ -339,12 +339,13 @@ func TimePtr(t time.Time) *time.Time {
 
 /* ───────── results ───────── */
 
-// CostOf returns the recorded cost when positive, else the API-equivalent estimate.
-func CostOf(provider, model string, t core.Tokens, recorded float64) float64 {
+// CostOf returns the recorded cost when positive, else the API-equivalent estimate at
+// the price in effect when the tokens were used (at).
+func CostOf(provider, model string, at time.Time, t core.Tokens, recorded float64) float64 {
 	if recorded > 0 && !math.IsNaN(recorded) && !math.IsInf(recorded, 0) {
 		return recorded
 	}
-	return pricing.Cost(provider, model, t)
+	return pricing.CostAt(provider, model, at, t)
 }
 
 // SplitReasoning converts an output count that INCLUDES reasoning into

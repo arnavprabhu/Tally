@@ -208,9 +208,10 @@ func parseLine(line []byte) (core.UsageEvent, bool) {
 		model = "unknown"
 	}
 	t := core.Tokens{Input: in - cacheRead - cacheWrite, Output: out - reasoning, CacheRead: cacheRead, CacheWrite: cacheWrite, Reasoning: reasoning}
+	at := time.UnixMicro(rec).UTC()
 	return core.UsageEvent{
-		Provider: id, Model: model, Time: time.UnixMicro(rec).UTC(), Source: core.SourceLocalLog,
-		Tokens: t, Requests: 1, CostUSD: pricing.Cost(id, model, t), DedupeKey: eid,
+		Provider: id, Model: model, Time: at, Source: core.SourceLocalLog,
+		Tokens: t, Requests: 1, CostUSD: pricing.CostAt(id, model, at, t), DedupeKey: eid,
 	}, true
 }
 

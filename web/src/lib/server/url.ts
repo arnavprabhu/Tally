@@ -31,16 +31,10 @@ export function requestOrigin(req?: Request | null): string | null {
   }
 }
 
-/** The configured canonical URL: NEXT_PUBLIC_APP_URL / BETTER_AUTH_URL, else Vercel's production domain. */
+/** The configured canonical URL: NEXT_PUBLIC_APP_URL, else null. */
 export function configuredAppUrl(): string | null {
-  const env = process.env.NEXT_PUBLIC_APP_URL || process.env.BETTER_AUTH_URL;
+  const env = process.env.NEXT_PUBLIC_APP_URL;
   if (env) return cleanOrigin(env.trim());
-  // Preview deployments: the platform-set URL of this deployment (not request-derived).
-  const preview = process.env.VERCEL_BRANCH_URL || process.env.VERCEL_URL;
-  if (process.env.VERCEL_ENV === "preview" && preview) return cleanOrigin(`https://${preview}`);
-  if (process.env.VERCEL_PROJECT_PRODUCTION_URL) {
-    return cleanOrigin(`https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`);
-  }
   return null;
 }
 

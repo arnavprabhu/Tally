@@ -215,8 +215,8 @@ export default async function GuidePage({ params }: Props) {
             </p>
             <InstallSteps />
             <div className="mt-5 flex flex-wrap gap-3">
-              <Link href="/login" className="btn btn-primary">
-                Get started — free
+              <Link href="/dashboard" className="btn btn-primary">
+                Open dashboard
               </Link>
               <Link href="/docs" className="btn">
                 Read the docs

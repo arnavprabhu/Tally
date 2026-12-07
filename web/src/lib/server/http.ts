@@ -65,16 +65,14 @@ export function bodyErrorResponse(e: unknown) {
 }
 
 /**
- * Client IP for rate limiting. Prefer the headers Vercel's edge sets itself
- * (x-real-ip / x-vercel-forwarded-for), then the right-most X-Forwarded-For hop
- * (the one appended by the nearest proxy). Never the left-most hop: a client
- * can put anything there.
+ * Client IP for rate limiting. Local installs are usually reached directly, so there
+ * is often no proxy header; when one exists, prefer the header set by the local
+ * reverse proxy (x-real-ip), then the right-most X-Forwarded-For hop (the one
+ * appended by the nearest proxy). Never the left-most hop: a client can put
+ * anything there.
  *
- * DEPLOYMENT ASSUMPTION: this is only correct behind Vercel's edge, which
- * overwrites x-real-ip / x-vercel-forwarded-for and appends to X-Forwarded-For.
- * If the app is ever served directly (self-hosted `next start`, another CDN or
- * proxy that passes these headers through), a client can set them itself and
- * pick its own rate-limit key. Re-check this function before changing hosts.
+ * If you expose this app through a proxy, make sure the proxy overwrites these
+ * headers; otherwise a client can set them and pick its own rate-limit key.
  */
 export function clientIp(req: Request): string {
   return clientIpFromHeaders(req.headers);
@@ -82,7 +80,7 @@ export function clientIp(req: Request): string {
 
 /** clientIp for Server Components / actions, which get `headers()` rather than a Request. */
 export function clientIpFromHeaders(h: Headers): string {
-  const direct = h.get("x-real-ip") ?? h.get("x-vercel-forwarded-for")?.split(",")[0];
+  const direct = h.get("x-real-ip");
   if (direct?.trim()) return direct.trim();
   const hops = (h.get("x-forwarded-for") ?? "").split(",").map((s) => s.trim()).filter(Boolean);
   return hops[hops.length - 1] ?? "unknown";
@@ -103,8 +101,9 @@ function geoField(v: string | null, max: number): string {
 }
 
 /**
- * Approximate location of the client from Vercel's edge geolocation headers
- * (empty strings when absent, e.g. local dev). Same deployment assumption as clientIp.
+ * Approximate location of the client, when a fronting proxy supplies geolocation
+ * headers. Local installs have none, so this is empty and device-login screens simply
+ * omit the location.
  */
 export function requestGeo(h: Headers): RequestGeo {
   return {

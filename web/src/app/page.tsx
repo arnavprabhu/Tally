@@ -137,8 +137,8 @@ export default async function Home() {
                 plan limits.
               </p>
               <div className="mt-8 flex flex-wrap gap-3">
-                <Link href="/login" className="btn btn-primary">
-                  Get started — free
+                <Link href="/dashboard" className="btn btn-primary">
+                  Open dashboard
                 </Link>
                 <Link href="/docs" className="btn">
                   Read the docs
@@ -330,8 +330,8 @@ export default async function Home() {
           <div className="mx-auto max-w-[1240px] px-4 sm:px-6 py-14 sm:py-20 flex flex-col md:flex-row md:items-center justify-between gap-8">
             <h2 className="h-display text-5xl sm:text-7xl">Know your number.</h2>
             <div className="flex flex-wrap gap-3">
-              <Link href="/login" className="btn btn-primary !min-h-14 !px-8 !text-sm">
-                Sign in →
+              <Link href="/dashboard" className="btn btn-primary !min-h-14 !px-8 !text-sm">
+                Open dashboard →
               </Link>
             </div>
           </div>

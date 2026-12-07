@@ -7,7 +7,7 @@ export const LEGAL = {
   state: "Your State",
   country: "United States",
   email: "security@example.com",
-  site: "tally.example.com",
+  site: "localhost:3000",
   updated: "October 26, 2026",
   minAge: 16,
 } as const;

@@ -3,7 +3,7 @@
 import { and, eq, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { db } from "@/db";
+import { db, runBatch } from "@/db";
 import { alertRules } from "@/db/schema";
 import { requireUser } from "@/lib/server/session";
 
@@ -89,17 +89,17 @@ export async function saveRule(_prev: RuleFormState, fd: FormData): Promise<Rule
   } else {
     // Cap check and insert in one transaction under a per-user advisory lock, so concurrent
     // saves can't all pass a stale count (count-then-insert let parallel requests overshoot).
-    const results = (await db.batch([
-      db.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`tally:alert-rules:${user.id}`}, 0))`),
-      db.execute(sql`
+    const results = (await runBatch([
+      sql`SELECT pg_advisory_xact_lock(hashtextextended(${`tally:alert-rules:${user.id}`}, 0))`,
+      sql`
         INSERT INTO alert_rules (user_id, kind, name, scope, scope_value, period, amount_usd, cost_basis, "window",
           threshold_pct, channels, enabled)
         SELECT ${user.id}, ${values.kind}, ${values.name}, ${values.scope}, ${values.scopeValue}, ${values.period},
           ${values.amountUsd}::numeric, ${values.costBasis}, ${values.window},
           ${`{${values.thresholdPct.join(",")}}`}::int[], ${`{${values.channels.join(",")}}`}::text[], ${values.enabled}::boolean
         WHERE (SELECT count(*) FROM alert_rules WHERE user_id = ${user.id}) < ${MAX_RULES_PER_USER}
-        RETURNING id`),
-    ])) as unknown as { rows?: unknown[] }[];
+        RETURNING id`,
+    ])) as { rows?: unknown[] }[];
     if (!results[1]?.rows?.length) {
       return { ok: false, error: `You can have up to ${MAX_RULES_PER_USER} alert rules. Delete one first.` };
     }

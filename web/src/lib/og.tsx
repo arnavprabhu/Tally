@@ -25,7 +25,7 @@ export function ogImage({
   eyebrow,
   title,
   subtitle,
-  footer = "tally.example.com",
+  footer = "localhost:3000",
 }: {
   eyebrow: string;
   title: string;

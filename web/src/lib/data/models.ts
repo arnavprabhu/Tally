@@ -4,6 +4,7 @@ import { countedUsage } from "@/lib/server/usage-rule";
 import type { ChartData, ChartSeries } from "./overview";
 import type { Period } from "./period";
 import { providerName } from "./format";
+import { modelFamilyColor } from "@/lib/model-colors";
 
 /** Models page: everything is API-equivalent value or tokens (real spend isn't attributable per model). */
 export type ModelMetric = "api" | "tokens";
@@ -35,6 +36,8 @@ export type ModelRow = TokenSplit & {
   lastUsedAt: Date | null;
   /** Chart series index when the model has its own series, else undefined (folded into "Other"). */
   seriesIndex?: number;
+  /** Fixed model-family color, when known. */
+  color?: string;
 };
 
 export type ModelStats = {
@@ -184,7 +187,7 @@ export async function getModelStats(
     .filter(([m]) => m !== OTHER)
     .sort((x, y) => y[1] - x[1] || x[0].localeCompare(y[0]));
   const seriesIdx = new Map(ordered.map(([m], i) => [m, i]));
-  const series: ChartSeries[] = ordered.map(([m]) => ({ key: m, label: modelLabel(m), index: seriesIdx.get(m)!, total: 0 }));
+  const series: ChartSeries[] = ordered.map(([m]) => ({ key: m, label: modelLabel(m), index: seriesIdx.get(m)!, total: 0, color: modelFamilyColor(m) ?? undefined }));
   if (chartTotals.has(OTHER))
     series.push({ key: OTHER, label: `Other (${Math.max(0, modelNames.size - ordered.length)})`, index: CHART_MODELS, total: 0 });
   const values = period.buckets.map((b) =>
@@ -220,6 +223,7 @@ export async function getModelStats(
       cacheHit: prompt > 0 ? a.cacheRead / prompt : null,
       lastUsedAt: a.last ? new Date(a.last) : null,
       seriesIndex: seriesIdx.get(a.model),
+      color: modelFamilyColor(a.model) ?? undefined,
     };
   });
 

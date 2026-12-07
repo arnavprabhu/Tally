@@ -3,9 +3,9 @@
 import Link from "next/link";
 import { useState, useSyncExternalStore } from "react";
 
-// Informational cookie notice. Tally only sets strictly necessary cookies (sign-in,
-// security) and a theme preference, and its analytics are cookie-free, so no
-// consent is required; this tells visitors so and links to the full policy.
+// Informational cookie notice. This single-user build sets no account cookies and a
+// theme preference only, and its analytics are cookie-free, so no consent is required;
+// this tells visitors so and links to the full policy.
 const KEY = "tally-cookie-notice";
 const noop = () => () => {};
 const readDismissed = () => {

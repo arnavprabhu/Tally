@@ -5,7 +5,8 @@ references/
 node_modules/
 .env*
 !.env.example
-.vercel/
+.local-backup/
+.cloudflare/
 dist/
 web/public/downloads/*.tar.gz
 web/public/downloads/checksums.txt

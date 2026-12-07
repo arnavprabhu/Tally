@@ -1,14 +1,13 @@
 #!/usr/bin/env node
 // End-to-end smoke test of the Tally HTTP API against a running DEV server (never prod:
-// it signs up a throwaway user with email+password and uses the dev-only approve endpoint).
+// it uses the dev-only device-approval endpoint and the single-user owner account).
 //
 //   BASE_URL=http://localhost:3101 node scripts/smoke-api.mjs
-//   (optional) SMOKE_COOKIE='better-auth.session_token=…'  to reuse an existing session instead of signing up
 import assert from "node:assert/strict";
 
 const BASE = (process.env.BASE_URL || "http://localhost:3101").replace(/\/+$/, "");
-if (/vercel\.app|arnavprabhu\.com/.test(BASE) && process.env.SMOKE_ALLOW_REMOTE !== "1") {
-  console.error("refusing to run against a deployed URL (set SMOKE_ALLOW_REMOTE=1 to override)");
+if (!/^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(BASE) && process.env.SMOKE_ALLOW_REMOTE !== "1") {
+  console.error("refusing to run against a non-local URL (set SMOKE_ALLOW_REMOTE=1 to override)");
   process.exit(2);
 }
 
@@ -32,36 +31,12 @@ async function call(method, path, { body, token, useCookie, headers = {} } = {})
   return { res, status: res.status, text, json };
 }
 
-function absorbCookies(res) {
-  const set = res.headers.getSetCookie?.() ?? [];
-  const jar = new Map(cookie ? cookie.split(/;\s*/).map((c) => c.split(/=(.*)/s).slice(0, 2)) : []);
-  for (const c of set) {
-    const [kv] = c.split(";");
-    const [k, v] = kv.split(/=(.*)/s);
-    jar.set(k.trim(), v ?? "");
-  }
-  cookie = [...jar].filter(([k]) => k).map(([k, v]) => `${k}=${v}`).join("; ");
-}
-
 step("health");
 {
   const r = await call("GET", "/api/health");
   assert.equal(r.status, 200, r.text);
   assert.equal(r.json.ok, true);
   ok(`db=${r.json.db}`);
-}
-
-if (!cookie) {
-  step("sign up throwaway user (dev email+password)");
-  const email = `smoke+${Date.now()}@example.test`;
-  const r = await call("POST", "/api/auth/sign-up/email", {
-    body: { email, password: `pw-${Math.random().toString(36).slice(2)}-Aa1!`, name: "Smoke Test" },
-    headers: { Origin: BASE },
-  });
-  assert.ok(r.status === 200, `sign-up failed ${r.status}: ${r.text.slice(0, 300)}`);
-  absorbCookies(r.res);
-  assert.ok(cookie.includes("session_token"), "no session cookie returned");
-  ok(`signed up ${email}`);
 }
 
 step("device start");

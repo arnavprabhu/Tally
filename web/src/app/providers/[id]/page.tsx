@@ -118,8 +118,8 @@ export default async function ProviderPage({ params }: PageProps<"/providers/[id
           <div className="grid gap-3">
             <p className="label">Start tracking {p.name}</p>
             <InstallSteps />
-            <Link href="/login" className="btn btn-primary justify-self-start">
-              Get started — free
+            <Link href="/dashboard" className="btn btn-primary justify-self-start">
+              Open dashboard
             </Link>
           </div>
         </header>

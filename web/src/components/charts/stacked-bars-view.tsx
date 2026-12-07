@@ -10,6 +10,7 @@ export type ChartSeriesView = {
   key: string;
   label: string;
   index: number;
+  color?: string;
   total: string;
 };
 
@@ -143,7 +144,7 @@ export function StackedBarsView(p: StackedBarsViewProps) {
                           width={bw}
                           height={h}
                           style={{
-                            fill: seriesFill(s.index),
+                            fill: seriesFill(s.index, s.color),
                             transition: "opacity 120ms",
                           }}
                           opacity={dimSeries ? 0.3 : dimBar ? 0.55 : 1}
@@ -159,7 +160,7 @@ export function StackedBarsView(p: StackedBarsViewProps) {
                         {p.fmtTotals[i]}
                       </text>
                     )}
-                    {(p.xLabels[i] || isCurrent) && (
+                    {p.xLabels[i] && (
                       <text
                         x={x0 + band / 2}
                         y={H - M.b + 18}
@@ -168,7 +169,7 @@ export function StackedBarsView(p: StackedBarsViewProps) {
                         fontWeight={isCurrent ? 800 : 400}
                         className={isCurrent ? undefined : "muted-text"}
                       >
-                        {p.xLabels[i] || p.headings[i]}
+                        {p.xLabels[i]}
                       </text>
                     )}
                     {isCurrent && (
@@ -225,7 +226,7 @@ export function StackedBarsView(p: StackedBarsViewProps) {
                     <span
                       aria-hidden="true"
                       className="inline-block w-2.5 h-2.5 shrink-0"
-                      style={{ background: seriesFill(s.index) }}
+                      style={{ background: seriesFill(s.index, s.color) }}
                     />
                     <span
                       className={`min-w-0 flex-1 truncate uppercase ${tip.s === si ? "font-extrabold" : "font-bold"}`}
@@ -260,7 +261,7 @@ export function StackedBarsView(p: StackedBarsViewProps) {
               <span
                 aria-hidden="true"
                 className="inline-block w-3 h-3 shrink-0"
-                style={{ background: seriesFill(s.index) }}
+                style={{ background: seriesFill(s.index, s.color) }}
               />
               <span className="uppercase font-bold tracking-wider">{s.label}</span>
               <span className="text-muted tabular-nums">{s.total}</span>

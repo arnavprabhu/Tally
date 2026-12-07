@@ -68,7 +68,7 @@ printf '%s\n' "$VERSION" > version.txt
 rm -f release.txt release.txt.sig
 cd "$AGENT_DIR"
 
-# (No cmp/diff: the Vercel build image doesn't ship them; releasesign compares.)
+# (No cmp/diff dependency: release signing runs on machines that may not ship them.)
 if [ -f "$RELEASE_DIR/release.txt" ] && [ -f "$RELEASE_DIR/release.txt.sig" ] &&
   go run ./scripts/releasesign verify -in "$RELEASE_DIR/release.txt" -sig "$RELEASE_DIR/release.txt.sig" -match "$WORK/manifest/release.txt"; then
   cp "$RELEASE_DIR/release.txt" "$RELEASE_DIR/release.txt.sig" "$OUT/"

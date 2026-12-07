@@ -55,7 +55,12 @@ const GROUPS: [RegExp, string][] = [
 export const GROUP_ORDER = [...new Set(GROUPS.map(([, g]) => g))];
 
 // The agent docs file a provider by vendor; the public site groups by what the tool is.
-const GROUP_OVERRIDES: Record<string, string> = { claude: "Coding agents", codex: "Coding agents" };
+const GROUP_OVERRIDES: Record<string, string> = {
+  claude: "Coding agents",
+  codex: "Coding agents",
+  opencode: "Coding agents", // harness, not a model provider
+  opencodego: "IDEs & coding subscriptions", // provider subscription
+};
 
 function groupLabel(raw: string): string {
   for (const [re, label] of GROUPS) if (re.test(raw)) return label;

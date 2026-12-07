@@ -48,12 +48,12 @@ type HubLabel = (typeof HUB_COLUMNS)[number];
 /** Tally's side of every table, so all pages state the same thing. */
 export const TALLY: Record<HubLabel, string> & Record<string, string> = {
   "Data source": "Reads each tool's local logs plus its quota and billing APIs. No proxy, no SDK.",
-  "Tools covered": "111 providers: coding agents, IDE subscriptions and billing APIs",
+  "Tools covered": "111 sources: coding agents, IDE subscriptions and billing APIs",
   "Plan limits": "Yes: live windows (Claude 5-hour and weekly, Codex, Cursor, Copilot and more) with reset countdowns",
   "Multiple machines": "Yes: one agent per machine, merged into one dashboard without double counting",
-  "Where data lives": "Hosted dashboard; only hourly totals are uploaded",
+  "Where data lives": "Self-hosted dashboard; only hourly totals are uploaded",
   "Open source": "No",
-  Price: "Free; account required (GitHub or email)",
+  Price: "Free; no sign-in",
   Platforms: "macOS and Linux (amd64 and arm64)",
   "Prompts and code": "Never uploaded. Only counts, cost, model, hour, project folder name, hostname and account label",
   "Spend": "API-equivalent value plus real spend: subscriptions prorated per day and billed API dollars",
@@ -75,7 +75,7 @@ export const CATEGORY_NOTES: Record<string, string> = {
   "local CLI tracker":
     "Local CLI trackers read the usage files your coding tools already write and print reports on the same computer. Nothing has to be uploaded, which is their biggest strength. The trade-off is that each machine is a separate island unless the tool adds its own sync.",
   "desktop/menu-bar app":
-    "Desktop and menu-bar apps read the same local session files as CLI trackers and keep the numbers on screen. Some add their own device pairing or sync. Tally does the reading with a background agent and puts the result in a hosted dashboard you open from any browser.",
+    "Desktop and menu-bar apps read the same local session files as CLI trackers and keep the numbers on screen. Some add their own device pairing or sync. Tally does the reading with a background agent and puts the result in a self-hosted dashboard you open from any browser.",
   "LLM observability":
     "LLM observability platforms are built for teams shipping their own LLM apps: you send traces through an SDK, OpenTelemetry, a hook or a proxy, and they store the requests with cost, latency and evaluations. They see only the traffic you route or instrument, and that traffic usually includes the prompts and responses. Tally does not trace requests: it reads usage totals and plan windows your tools already record, and uploads only numbers.",
   "LLM gateway/proxy":
@@ -94,7 +94,7 @@ export const COMPARISONS: Comparison[] = [
     description:
       "Looking for a ccusage alternative? Compare ccusage and Tally for Claude Code and Codex usage: data sources, plan limits, multiple machines, privacy and price.",
     summary:
-      "ccusage is the right pick if you want a free, open-source (MIT) CLI that reads Claude Code, Codex and 16 other agents' local logs on one machine and prints daily, monthly, session and 5-hour block reports, with no account. Tally is the alternative when you need one dashboard across several machines and accounts, live plan-limit percentages with reset countdowns and alerts, Cursor and other IDE subscriptions, billed API spend from OpenAI, Anthropic or OpenRouter, and history that outlives each tool's log cleanup. Tally needs an account, uploads hourly totals (never prompts or code), runs on macOS and Linux, and is not open source.",
+      "ccusage is the right pick if you want a free, open-source (MIT) CLI that reads Claude Code, Codex and 16 other agents' local logs on one machine and prints daily, monthly, session and 5-hour block reports, with no account. Tally is the alternative when you need one dashboard across several machines and accounts, live plan-limit percentages with reset countdowns and alerts, Cursor and other IDE subscriptions, billed API spend from OpenAI, Anthropic or OpenRouter, and history that outlives each tool's log cleanup. Tally has no sign-in, uploads hourly totals (never prompts or code), runs on macOS and Linux, and is not open source.",
     facts: facts(
       {
         "Data source": "Reads the local usage files coding-agent CLIs write",
@@ -126,11 +126,11 @@ export const COMPARISONS: Comparison[] = [
     faq: [
       [
         "What is the best ccusage alternative?",
-        "It depends on what ccusage is missing for you. For several machines in one hosted dashboard with live plan limits and alerts, Tally is built for that. For a local desktop or menu-bar app, CodeBurn and Token Monitor are open-source options. If ccusage already covers your one machine, keep using it.",
+        "It depends on what ccusage is missing for you. For several machines in one self-hosted dashboard with live plan limits and alerts, Tally is built for that. For a local desktop or menu-bar app, CodeBurn and Token Monitor are open-source options. If ccusage already covers your one machine, keep using it.",
       ],
       [
         "Is ccusage free and open source?",
-        "Yes. Its README lists an MIT license, and it runs with npx ccusage@latest without installing anything globally. Tally is also free, but it needs an account and it is not open source.",
+        "Yes. Its README lists an MIT license, and it runs with npx ccusage@latest without installing anything globally. Tally is also free and has no sign-in, but it is not open source.",
       ],
       [
         "Does ccusage track multiple machines?",
@@ -160,7 +160,7 @@ export const COMPARISONS: Comparison[] = [
     description:
       "Claude Code Usage Monitor vs Tally: a live terminal monitor for one Claude Code machine, or one dashboard for every machine and 111 AI tools. Honest comparison.",
     summary:
-      "Claude Code Usage Monitor (claude-monitor) is a free, MIT-licensed Python terminal app focused on Claude Code alone: a live view of the 5-hour window with plan presets (Pro, Max5, Max20 or a custom limit learned from your history), burn-rate forecasts, and official rate_limits captured through Claude Code's statusline. Pick it for a live terminal gauge on one machine. Pick Tally when you want Claude Code plus Codex, Cursor and 100+ other tools, every machine merged in one hosted dashboard, and email or web-push alerts at limit thresholds. Tally requires an account and is not open source.",
+      "Claude Code Usage Monitor (claude-monitor) is a free, MIT-licensed Python terminal app focused on Claude Code alone: a live view of the 5-hour window with plan presets (Pro, Max5, Max20 or a custom limit learned from your history), burn-rate forecasts, and official rate_limits captured through Claude Code's statusline. Pick it for a live terminal gauge on one machine. Pick Tally when you want Claude Code plus Codex, Cursor and 100+ other tools, every machine merged in one self-hosted dashboard, and email or web-push alerts at limit thresholds. Tally has no sign-in and is not open source.",
     facts: facts(
       {
         "Data source": "Reads Claude Code's local usage data; can capture official rate_limits through a statusline hook",
@@ -221,7 +221,7 @@ export const COMPARISONS: Comparison[] = [
     description:
       "CodeBurn vs Tally: two ways to track Claude Code, Codex and Cursor cost. Compare data sources, plan limits, multi-machine sync, privacy, platforms and price.",
     summary:
-      "CodeBurn is a free, MIT-licensed local tracker with no account: it reads the session files of 42 AI coding tools, prices them, and breaks cost down by tool, model, project, git branch and task, with live 5-hour and weekly quotas, a waste finder, a desktop app and a menu bar. It is the better choice for deep per-session analysis on your own computers, including Windows. Tally is the alternative when you want a hosted dashboard you can open from anywhere, machines merged across different networks (CodeBurn pairs devices on the same local network), billed API spend from provider billing APIs, and email or web-push alerts. Tally needs an account and is not open source.",
+      "CodeBurn is a free, MIT-licensed local tracker with no account: it reads the session files of 42 AI coding tools, prices them, and breaks cost down by tool, model, project, git branch and task, with live 5-hour and weekly quotas, a waste finder, a desktop app and a menu bar. It is the better choice for deep per-session analysis on your own computers, including Windows. Tally is the alternative when you want a self-hosted dashboard you can open from anywhere, machines merged across different networks (CodeBurn pairs devices on the same local network), billed API spend from provider billing APIs, and email or web-push alerts. Tally has no sign-in and is not open source.",
     facts: facts(
       {
         "Data source": "Reads the session files your tools already write; no wrapper, proxy or API keys",
@@ -246,18 +246,18 @@ export const COMPARISONS: Comparison[] = [
     ],
     chooseTallyIf: [
       "Your machines are on different networks (a laptop, a cloud VM, a work server) and you want them merged without pairing.",
-      "You want a hosted web dashboard you can check from a phone or any browser, with email and web-push alerts.",
+      "You want a self-hosted web dashboard you can check from a phone or any browser, with email and web-push alerts.",
       "You pay for API usage and want real billed dollars from OpenAI, Anthropic, OpenRouter, AWS Bedrock or Azure next to subscription value. See [tracking AI spend across tools](/guides/track-ai-spend-across-tools).",
       "You use Cursor and want the usage events Cursor itself reports, with their cost. See [Cursor](/providers/cursor).",
     ],
     faq: [
       [
         "Is CodeBurn free?",
-        "Yes. Its README says it is MIT licensed with no account, no paid tier and no feature held back. Tally is also free, but it requires an account (GitHub or email) and is not open source.",
+        "Yes. Its README says it is MIT licensed with no account, no paid tier and no feature held back. Tally is also free and has no sign-in, but it is not open source.",
       ],
       [
         "Can CodeBurn combine several machines?",
-        "Yes, on the same local network: you pair a second machine with a PIN and codeburn devices shows combined totals. Tally merges machines anywhere with internet access, because each agent uploads hourly totals to the hosted dashboard.",
+        "Yes, on the same local network: you pair a second machine with a PIN and codeburn devices shows combined totals. Tally merges machines anywhere with internet access, because each agent uploads hourly totals to the self-hosted dashboard.",
       ],
       [
         "Which is better for Claude Code limits?",
@@ -281,9 +281,9 @@ export const COMPARISONS: Comparison[] = [
     oneLiner: "Open-source desktop widget for token usage and AI tool limits across 47+ coding tools, with self-hosted multi-device sync.",
     title: "Token Monitor alternative: Tally vs Token Monitor",
     description:
-      "Token Monitor vs Tally: a local desktop widget with self-hosted sync, or a background agent with a hosted dashboard. Tools, limits, machines, privacy compared.",
+      "Token Monitor vs Tally: a local desktop widget with self-hosted sync, or a background agent with a self-hosted dashboard. Tools, limits, machines, privacy compared.",
     summary:
-      "Token Monitor is an MIT-licensed desktop app for Windows, macOS and Linux that shows token usage and AI tool limits for 47+ coding tools in a window, the menu bar, the MacBook notch or the screen edge. It syncs devices through a hub you host yourself (on one of your machines, a Node CLI or a Cloudflare Worker) or iCloud Drive, and has a headless agent for servers. Pick it if you want an on-screen widget, Windows support or a fully self-hosted setup. Pick Tally if you want sync with nothing to host, a web dashboard from any browser, 111 providers including billing APIs, and email or web-push alerts. Tally needs an account and is not open source.",
+      "Token Monitor is an MIT-licensed desktop app for Windows, macOS and Linux that shows token usage and AI tool limits for 47+ coding tools in a window, the menu bar, the MacBook notch or the screen edge. It syncs devices through a hub you host yourself (on one of your machines, a Node CLI or a Cloudflare Worker) or iCloud Drive, and has a headless agent for servers. Pick it if you want an on-screen widget, Windows support or a fully self-hosted setup. Pick Tally if you want a dashboard you host yourself, a web dashboard from any browser, 111 sources including billing APIs, and email or web-push alerts. Tally has no sign-in and is not open source.",
     facts: facts(
       {
         "Data source": "Reads each tool's local logs, plus provider limit and balance checks",
@@ -315,7 +315,7 @@ export const COMPARISONS: Comparison[] = [
     faq: [
       [
         "Does Token Monitor sync across machines?",
-        "Yes. Its README describes a hub you host on one always-on machine, a Node CLI hub or a Cloudflare Worker, or iCloud Drive on macOS, plus a headless agent for servers, SSH hosts and WSL. Tally syncs to its hosted dashboard, so there is nothing to host.",
+        "Yes. Its README describes a hub you host on one always-on machine, a Node CLI hub or a Cloudflare Worker, or iCloud Drive on macOS, plus a headless agent for servers, SSH hosts and WSL. Tally syncs to a dashboard you host yourself, on one of your own machines or a tailnet.",
       ],
       [
         "Is Token Monitor open source?",
@@ -343,9 +343,9 @@ export const COMPARISONS: Comparison[] = [
     oneLiner: "Open-source terminal dashboard for usage, spend, quotas and rate limits across 37 AI coding tools and API platforms.",
     title: "OpenUsage alternative: Tally vs OpenUsage",
     description:
-      "OpenUsage vs Tally: a local terminal dashboard for quotas and spend, or a hosted dashboard across machines. Data sources, tools, limits and privacy compared.",
+      "OpenUsage vs Tally: a local terminal dashboard for quotas and spend, or a self-hosted dashboard across machines. Data sources, tools, limits and privacy compared.",
     summary:
-      "OpenUsage (openusage.sh) is an MIT-licensed terminal dashboard that auto-detects your AI coding tools and API keys and shows spend, quotas, resets, rate limits, tokens and burn rate in one screen, with tmux and Claude Code statusline integrations and local SQLite history. It runs on macOS, Linux and Windows with no hosted backend. Pick it if you want everything in your terminal on one workstation. Pick Tally if you want several machines and accounts merged in a hosted web dashboard, 111 providers, real spend with subscriptions prorated, and email or web-push alerts. Tally needs an account and is not open source.",
+      "OpenUsage (openusage.sh) is an MIT-licensed terminal dashboard that auto-detects your AI coding tools and API keys and shows spend, quotas, resets, rate limits, tokens and burn rate in one screen, with tmux and Claude Code statusline integrations and local SQLite history. It runs on macOS, Linux and Windows with no hosted backend. Pick it if you want everything in your terminal on one workstation. Pick Tally if you want several machines and accounts merged in a self-hosted web dashboard, 111 sources, real spend with subscriptions prorated, and email or web-push alerts. Tally has no sign-in and is not open source.",
     facts: facts(
       {
         "Data source": "Auto-detects local tool data and API keys; optional daemon and hooks for Claude Code, Codex and OpenCode",
@@ -408,9 +408,9 @@ export const COMPARISONS: Comparison[] = [
     oneLiner: "Open-source, local-first CLI and web dashboard for tokens, cost and sessions across 20+ AI coding tools.",
     title: "AIUsage alternative: Tally vs AIUsage",
     description:
-      "AIUsage vs Tally for tracking AI coding usage: a local Node.js dashboard with optional sync, or a hosted dashboard fed by an agent on each machine.",
+      "AIUsage vs Tally for tracking AI coding usage: a local Node.js dashboard with optional sync, or a self-hosted dashboard fed by an agent on each machine.",
     summary:
-      "AIUsage is an MIT-licensed Node.js tool that parses the logs of 20+ AI coding tools into a local web dashboard (tokens, cost, sessions, models, projects, tool calls and quota pressure) with no account. Sync between your devices is optional, through GitHub, S3, R2, MinIO or AIUsage Cloud, and an opt-in public leaderboard takes aggregate totals only. Pick it if you want local-first tracking you can sync through storage you own, on Windows too. Pick Tally if you want a background agent that syncs on its own, live plan windows with alerts, billing-API spend and 111 providers. Tally needs an account and is not open source.",
+      "AIUsage is an MIT-licensed Node.js tool that parses the logs of 20+ AI coding tools into a local web dashboard (tokens, cost, sessions, models, projects, tool calls and quota pressure) with no account. Sync between your devices is optional, through GitHub, S3, R2, MinIO or AIUsage Cloud, and an opt-in public leaderboard takes aggregate totals only. Pick it if you want local-first tracking you can sync through storage you own, on Windows too. Pick Tally if you want a background agent that syncs on its own, live plan windows with alerts, billing-API spend and 111 sources. Tally has no sign-in and is not open source.",
     facts: facts(
       {
         "Data source": "Parses local AI tool logs into a local database (~/.aiusage)",
@@ -442,11 +442,11 @@ export const COMPARISONS: Comparison[] = [
     faq: [
       [
         "Is AIUsage free?",
-        "AIUsage is open source under MIT and local use needs no account. Its optional AIUsage Cloud sync and leaderboard need device authorization. Tally is free and needs an account.",
+        "AIUsage is open source under MIT and local use needs no account. Its optional AIUsage Cloud sync and leaderboard need device authorization. Tally is free and has no sign-in.",
       ],
       [
         "How does AIUsage sync devices?",
-        "Optionally, through a GitHub repository (via a GitHub App), S3, R2, MinIO, or AIUsage Cloud after you authorize the device. Tally syncs every machine to its hosted dashboard automatically once you run tally login.",
+        "Optionally, through a GitHub repository (via a GitHub App), S3, R2, MinIO, or AIUsage Cloud after you authorize the device. Tally syncs every machine to its self-hosted dashboard automatically once you run tally login.",
       ],
       [
         "Does either upload my prompts?",
@@ -654,22 +654,22 @@ export const HUB = {
   description:
     "Compare tools to track Claude Code, Codex and Cursor usage and cost: ccusage, CodeBurn, Token Monitor, OpenUsage, Helicone, Langfuse, LiteLLM and Tally.",
   intro:
-    "The best tool depends on where your usage happens. For one machine and no account, an open-source local tracker such as ccusage (CLI) or CodeBurn (desktop and menu bar) reads your coding tools' own logs and keeps everything local. For several machines, accounts and tools in one hosted dashboard with live plan limits and alerts, Tally reads the same logs plus quota and billing APIs and uploads only hourly totals. Helicone, Langfuse and LiteLLM are built for a different job: observing or routing the LLM calls of apps you build, which means they only see traffic sent through them.",
+    "The best tool depends on where your usage happens. For one machine and no account, an open-source local tracker such as ccusage (CLI) or CodeBurn (desktop and menu bar) reads your coding tools' own logs and keeps everything local. For several machines, accounts and tools in one self-hosted dashboard with live plan limits and alerts, Tally reads the same logs plus quota and billing APIs and uploads only hourly totals. Helicone, Langfuse and LiteLLM are built for a different job: observing or routing the LLM calls of apps you build, which means they only see traffic sent through them.",
   pick: [
     "One machine, terminal, no account: [ccusage](/compare/ccusage). Claude Code only, with a live 5-hour gauge: [Claude Code Usage Monitor](/compare/claude-code-usage-monitor).",
     "Local desktop or menu-bar app with deep per-session analysis: [CodeBurn](/compare/codeburn). On-screen widget with self-hosted multi-device sync: [Token Monitor](/compare/token-monitor).",
     "Terminal dashboard for quotas and API rate limits: [OpenUsage](/compare/openusage). Local web dashboard with sync through storage you own: [AIUsage](/compare/aiusage).",
-    "Many machines and accounts in one hosted dashboard, live plan limits with email and web-push alerts, billed API spend, 111 providers: Tally. It is free but needs an account, runs on macOS and Linux, and is not open source.",
+    "Many machines and accounts in one self-hosted dashboard, live plan limits with email and web-push alerts, billed API spend, 111 sources: Tally. It is free with no sign-in, runs on macOS and Linux, and is not open source.",
     "Request logs, traces and evaluations for an LLM app you are building: [Helicone](/compare/helicone) or [Langfuse](/compare/langfuse). A gateway to route and budget a team's API traffic: [LiteLLM](/compare/litellm).",
   ],
   faq: [
     [
       "What are the best alternatives to ccusage?",
-      "CodeBurn and Token Monitor are open-source local apps with menu-bar views and live plan limits; OpenUsage and AIUsage are open-source local dashboards; Claude Code Usage Monitor is a Claude-only terminal monitor. Tally is the hosted option that merges every machine and account with plan-limit alerts.",
+      "CodeBurn and Token Monitor are open-source local apps with menu-bar views and live plan limits; OpenUsage and AIUsage are open-source local dashboards; Claude Code Usage Monitor is a Claude-only terminal monitor. Tally is the self-hosted option that merges every machine and account with plan-limit alerts.",
     ],
     [
       "How can I monitor Claude Code, Codex and Cursor usage in one place?",
-      "Use a tracker that reads each tool's own logs and quota endpoints. Tally does this for 111 providers across all your machines in one dashboard. CodeBurn, Token Monitor, OpenUsage and AIUsage also cover all three locally.",
+      "Use a tracker that reads each tool's own logs and quota endpoints. Tally does this for 111 sources across all your machines in one dashboard. CodeBurn, Token Monitor, OpenUsage and AIUsage also cover all three locally.",
     ],
     [
       "Which AI usage trackers do not upload my prompts?",

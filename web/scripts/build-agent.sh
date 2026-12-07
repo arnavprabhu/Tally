@@ -1,10 +1,10 @@
 #!/bin/sh
 # Build the tally agent tarballs into public/downloads/ (served by /install.sh).
-# The tarballs are gitignored, so git-triggered Vercel builds must compile them.
-# Runs as part of `vercel-build`. Without a Go toolchain it bootstraps the exact Go
-# version from go.mod, verified against the sha256 pinned below; with any other Go
-# installed, build-release.sh's GOTOOLCHAIN pin makes the go command fetch the exact
-# toolchain itself (checksum-verified via the Go checksum database).
+# The tarballs are gitignored, so run `pnpm build:agent` before `pnpm build` when you
+# want install.sh and the in-app download links to work locally. Without a Go toolchain
+# it bootstraps the exact Go version from go.mod, verified against the sha256 pinned
+# below; with any other Go installed, build-release.sh's GOTOOLCHAIN pin makes the go
+# command fetch the exact toolchain itself (checksum-verified via the Go checksum database).
 set -eu
 cd "$(dirname "$0")/.."
 WEB_DIR=$(pwd)
@@ -15,17 +15,15 @@ OUT_DIR="$WEB_DIR/public/downloads"
 
 if command -v sha256sum >/dev/null 2>&1; then SUM="sha256sum"; else SUM="shasum -a 256"; fi
 
-# Output cache. Compiling 4 targets from a cold Go cache takes ~4 minutes on Vercel,
-# and Go's own cache (~1.3 GB with toolchain + modules) is too big for Vercel's build
-# cache. Builds are reproducible, so instead the finished downloads/ directory is kept
-# in node_modules/.cache (which Vercel restores between builds), keyed by a hash of
-# everything that affects the output: agent sources, embedded files, signed release
-# manifest, build scripts and build env. Any change to those → full rebuild.
-# Only production builds (pushes to main) read or write it, so a preview branch can't
-# plant tarballs that a later production build would publish.
+# Output cache. Compiling 4 targets from a cold Go cache takes a few minutes, and Go's
+# own cache (~1.3 GB with toolchain + modules) is large. Builds are reproducible, so
+# instead the finished downloads/ directory is kept in node_modules/.cache, keyed by a
+# hash of everything that affects the output: agent sources, embedded files, signed
+# release manifest, build scripts and build env. Any change to those → full rebuild.
+# Enabled by default; set TALLY_AGENT_CACHE=0 to force a rebuild.
 CACHE_ROOT="$WEB_DIR/node_modules/.cache/tally-agent"
 use_cache=""
-if [ "${VERCEL_ENV:-}" = "production" ] || [ -n "${TALLY_AGENT_CACHE:-}" ]; then
+if [ "${TALLY_AGENT_CACHE:-1}" != "0" ]; then
   use_cache=1
 fi
 input_hash() {

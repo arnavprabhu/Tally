@@ -1,7 +1,7 @@
 import type { SQL } from "drizzle-orm";
 import { db } from "@/db";
 
-/** Run raw SQL and return rows (neon-http returns {rows}). */
+/** Run raw SQL and return rows (node-postgres returns {rows}). */
 export async function queryRows<T = Record<string, unknown>>(q: SQL): Promise<T[]> {
   const res = (await db.execute(q)) as unknown as { rows?: T[] } | T[];
   if (Array.isArray(res)) return res;

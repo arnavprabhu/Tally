@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/arnavprabhu/tally/agent/internal/core"
+	"github.com/arnavprabhu/tally/agent/internal/pricing"
 )
 
 // OpenCodeRow is one assistant usage record from an OpenCode-family SQLite database
@@ -264,6 +265,12 @@ func ScanOpenCodeDB(ctx context.Context, path string) ([]OpenCodeRow, error) {
 
 // OpenCodeEvents converts rows accepted by keep into UsageEvents for provider id.
 func OpenCodeEvents(provider string, rows []OpenCodeRow, keep func(OpenCodeRow) bool) []core.UsageEvent {
+	return OpenCodeEventsPriced(provider, rows, keep, nil)
+}
+
+// OpenCodeEventsPriced is OpenCodeEvents with an optional live price override for
+// models the embedded table may not know. A row's recorded cost still wins.
+func OpenCodeEventsPriced(provider string, rows []OpenCodeRow, keep func(OpenCodeRow) bool, price func(model string) (pricing.Price, bool)) []core.UsageEvent {
 	var out []core.UsageEvent
 	for _, r := range rows {
 		if keep != nil && !keep(r) {
@@ -280,6 +287,12 @@ func OpenCodeEvents(provider string, rows []OpenCodeRow, keep func(OpenCodeRow) 
 		if r.PartID != "" {
 			key += ":" + r.PartID
 		}
+		cost := CostOf(PricingProvider(r.ProviderID, provider), model, r.Tokens, r.Cost)
+		if price != nil && !(r.Cost > 0) {
+			if p, ok := price(model); ok {
+				cost = p.Cost(r.Tokens)
+			}
+		}
 		out = append(out, core.UsageEvent{
 			Provider:  provider,
 			Model:     model,
@@ -288,7 +301,7 @@ func OpenCodeEvents(provider string, rows []OpenCodeRow, keep func(OpenCodeRow) 
 			Source:    core.SourceLocalLog,
 			Tokens:    r.Tokens,
 			Requests:  1,
-			CostUSD:   CostOf(PricingProvider(r.ProviderID, provider), model, r.Tokens, r.Cost),
+			CostUSD:   cost,
 			DedupeKey: key,
 		})
 	}

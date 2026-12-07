@@ -12,11 +12,11 @@ const isDev = process.env.NODE_ENV === "development";
 // No form-action: Chrome applies it to the redirects after an OAuth form post.
 const csp = [
   "default-src 'self'",
-  `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval' https://va.vercel-scripts.com" : ""}`,
+  "script-src 'self' 'unsafe-inline'",
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob:",
   "font-src 'self'",
-  `connect-src 'self'${isDev ? " ws: https://va.vercel-scripts.com" : ""}`,
+  `connect-src 'self'${isDev ? " ws:" : ""}`,
   "worker-src 'self'",
   "manifest-src 'self'",
   "frame-src 'none'",
@@ -36,9 +36,8 @@ const securityHeaders = [
   { key: "Strict-Transport-Security", value: "max-age=63072000; includeSubDomains" },
 ];
 
-// Only the canonical host is indexed: the *.vercel.app alias serves the same pages
-// (and must keep serving: agents configured with it send auth headers, which a
-// cross-host redirect would drop), so it gets a noindex header instead.
+// Only the canonical host is indexed. When NEXT_PUBLIC_APP_URL is loopback (the usual
+// local-only setup) no extra rule is needed.
 function canonicalHost(): string | null {
   try {
     const host = new URL(process.env.NEXT_PUBLIC_APP_URL ?? "").host;

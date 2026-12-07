@@ -319,8 +319,8 @@ function ModelTr({ r, group, nowMs }: { r: ModelRow; group: ModelGroup; nowMs: n
     <tr>
       <td className="max-w-[280px]">
         <div className="flex items-center gap-2 min-w-0">
-          {r.seriesIndex != null ? (
-            <Swatch index={r.seriesIndex} size={12} />
+          {r.seriesIndex != null || r.color ? (
+            <Swatch index={r.seriesIndex ?? 0} size={12} color={r.color} />
           ) : (
             <span aria-hidden="true" className="inline-block w-3 h-3 shrink-0 border-[1.5px] border-fg" />
           )}
@@ -338,7 +338,7 @@ function ModelTr({ r, group, nowMs }: { r: ModelRow; group: ModelGroup; nowMs: n
       </td>
       <td className="r font-bold">{fmtUsd(r.apiUsd)}</td>
       <td>
-        <ShareBar share={r.share} fill={r.seriesIndex != null ? seriesFill(r.seriesIndex) : "url(#tp-dots)"} />
+        <ShareBar share={r.share} fill={r.color ?? (r.seriesIndex != null ? seriesFill(r.seriesIndex) : "url(#tp-dots)")} />
       </td>
       <td className="r">{fmtTokens(r.tokens)}</td>
       <td className="r">{fmtTokens(r.input)}</td>

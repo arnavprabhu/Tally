@@ -20,7 +20,7 @@ export type Guide = {
 };
 
 const UPDATED = "2026-10-27";
-const INSTALL = "curl -fsSL https://tally.example.com/install.sh | sh\ntally login";
+const INSTALL = "curl -fsSL http://localhost:3000/install.sh | sh\ntally login";
 
 /** Shared "what leaves the machine" section, so every guide states the same rule. */
 function privacySection(extra?: string): GuideSection {
@@ -53,7 +53,7 @@ export const GUIDES: Guide[] = [
     ],
     updated: UPDATED,
     summary:
-      "To track Claude Code token usage and cost, install the Tally agent on each machine with curl -fsSL https://tally.example.com/install.sh | sh and run tally login. The agent reads the JSONL transcripts Claude Code already writes under ~/.claude/projects, prices every token at public API list prices, and uploads hourly totals to one dashboard, broken down by model, project and machine. Prompts and code never leave your computer.",
+      "To track Claude Code token usage and cost, install the Tally agent on each machine with curl -fsSL http://localhost:3000/install.sh | sh and run tally login. The agent reads the JSONL transcripts Claude Code already writes under ~/.claude/projects, prices every token at public API list prices, and uploads hourly totals to one dashboard, broken down by model, project and machine. Prompts and code never leave your computer.",
     sections: [
       {
         id: "how-it-works",
@@ -489,7 +489,7 @@ export const GUIDES: Guide[] = [
     ],
     updated: UPDATED,
     summary:
-      "To track AI spend across all your tools, install the Tally agent on each machine and run tally login. It detects 111 providers automatically, including Claude Code, Codex, Cursor, Gemini CLI, GitHub Copilot and OpenRouter, and syncs tokens, API-equivalent value, real spend and live plan limits into one dashboard. Nothing is enabled unless the tool is found on the machine or you give it a key.",
+      "To track AI spend across all your tools, install the Tally agent on each machine and run tally login. It detects 111 sources automatically, including Claude Code, Codex, Cursor, Gemini CLI, GitHub Copilot and OpenRouter, and syncs tokens, API-equivalent value, real spend and live plan limits into one dashboard. Nothing is enabled unless the tool is found on the machine or you give it a key.",
     sections: [
       {
         id: "sources",
@@ -540,7 +540,7 @@ export const GUIDES: Guide[] = [
     faq: [
       [
         "Which AI tools does Tally support?",
-        "111 providers, including Claude Code, Codex, Cursor, Gemini CLI, GitHub Copilot, OpenRouter, the OpenAI and Anthropic APIs, AWS Bedrock and many gateways. Run tally providers to see the full list and what was detected on your machine.",
+        "111 sources, including Claude Code, Codex, Cursor, Gemini CLI, GitHub Copilot, OpenRouter, the OpenAI and Anthropic APIs, AWS Bedrock and many gateways. Run tally providers to see the full list and what was detected on your machine.",
       ],
       [
         "Do I need API keys for every tool?",

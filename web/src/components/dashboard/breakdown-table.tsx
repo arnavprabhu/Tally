@@ -46,7 +46,7 @@ export function BreakdownTable({
             <tr key={r.key}>
               <td className="max-w-[260px]">
                 <div className="flex items-center gap-2 min-w-0">
-                  {r.seriesIndex != null && <Swatch index={r.seriesIndex} size={12} />}
+                  {(r.seriesIndex != null || r.color) && <Swatch index={r.seriesIndex ?? 0} size={12} color={r.color} />}
                   <div className="min-w-0">
                     <div className="truncate font-bold" title={r.label}>{r.label}</div>
                     {r.sub && <div className="truncate text-[11px] text-muted uppercase tracking-wider">{r.sub}</div>}
@@ -58,7 +58,7 @@ export function BreakdownTable({
               <td className="r">{fmtTokens(r.tokens)}</td>
               <td className="r hidden sm:table-cell">{fmtInt(r.requests)}</td>
               <td>
-                <ShareBar share={r.share} fill={r.seriesIndex != null ? seriesFill(r.seriesIndex) : undefined} />
+                <ShareBar share={r.share} fill={r.color ?? (r.seriesIndex != null ? seriesFill(r.seriesIndex) : undefined)} />
               </td>
             </tr>
           ))}

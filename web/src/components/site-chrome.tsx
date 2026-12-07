@@ -1,19 +1,13 @@
 import Link from "next/link";
-import { maybeUser } from "@/lib/data/auth";
 import { Suspense } from "react";
 import { LEGAL } from "@/lib/legal";
 import { Logo } from "./logo";
 import { ThemeToggle } from "./theme-toggle";
 
-async function AuthSlot() {
-  const user = await maybeUser();
-  return user ? (
+function AuthSlot() {
+  return (
     <Link href="/dashboard" className="btn btn-primary btn-sm">
       Dashboard →
-    </Link>
-  ) : (
-    <Link href="/login" className="btn btn-primary btn-sm">
-      Sign in
     </Link>
   );
 }
@@ -39,8 +33,8 @@ export function SiteHeader() {
           <ThemeToggle compact />
           <Suspense
             fallback={
-              <Link href="/login" className="btn btn-primary btn-sm">
-                Sign in
+              <Link href="/dashboard" className="btn btn-primary btn-sm">
+                Dashboard →
               </Link>
             }
           >

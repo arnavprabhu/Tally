@@ -1,5 +1,10 @@
 # AI visibility playbook (things only a human can do)
 
+> **Historical (2026-10-27).** Recorded when Tally was a public site. It is now
+> Tailscale-only at https://tally.example.com, so public discoverability and
+> these outreach steps no longer apply as written. Kept as a record; the URLs below point
+> at the current host.
+
 Context: an AI-visibility check on 2026-10-27 (String) asked ChatGPT, Claude, Perplexity,
 Gemini and Google AI Overviews 11 buyer questions. Tally came up in none of the answers. The
 site work is done: /providers, /guides, /compare, /about, /how-it-works and /llms.txt. What
@@ -21,7 +26,7 @@ Find the author or a contact form on each page, then send something like this:
 > with a proxy or SDK.
 >
 > I built Tally (https://tally.example.com), a free tracker for AI coding tools. It reads
-> the local usage logs and quota APIs of 110 tools (Claude Code, Codex, Cursor, Gemini CLI,
+> the local usage logs and quota APIs of 111 tools (Claude Code, Codex, Cursor, Gemini CLI,
 > Copilot, OpenRouter, the OpenAI/Anthropic APIs…). It shows tokens, API-equivalent cost,
 > real subscription spend and live plan limits (Claude's 5-hour and weekly windows) across
 > machines. Only hourly totals are uploaded, never prompts or code.
@@ -49,14 +54,14 @@ machines". Answer the question first, then mention Tally in one line:
 - Pull requests to awesome lists: awesome-claude-code, awesome-ai-coding-tools, awesome-llmops (cost section)
 - A public GitHub repo, even docs-only (README plus the provider docs), would help the most:
   AI assistants cite GitHub constantly for this category, and ccusage and the other tools
-  they name all have one.
+  they name all have one. (The repo is private today.)
 - A 2–3 minute YouTube walkthrough ("track Claude Code usage and limits"). YouTube was the
   most-used source in the check.
 
 ## 4. Search consoles
 
 - Google Search Console and Bing Webmaster Tools: verify the site (set
-  `GOOGLE_SITE_VERIFICATION` / `BING_SITE_VERIFICATION` in Vercel, then redeploy) and submit
+  `GOOGLE_SITE_VERIFICATION` / `BING_SITE_VERIFICATION` in `web/.env.local`, then rebuild) and submit
   https://tally.example.com/sitemap.xml. ChatGPT search uses Bing's index.
 
 ## 5. Re-check

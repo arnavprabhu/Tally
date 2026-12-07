@@ -1,6 +1,5 @@
 import type { Metadata, Viewport } from "next";
 import { Space_Grotesk, JetBrains_Mono } from "next/font/google";
-import { PrivateAnalytics } from "@/components/analytics";
 import { CookieNotice } from "@/components/cookie-notice";
 import { PatternDefs } from "@/components/charts/patterns";
 import { THEME_INIT_SCRIPT } from "@/components/theme";
@@ -73,7 +72,6 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <PatternDefs />
         {children}
         <CookieNotice />
-        <PrivateAnalytics />
       </body>
     </html>
   );

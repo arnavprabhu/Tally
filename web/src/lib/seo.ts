@@ -3,12 +3,12 @@
 import { configuredAppUrl } from "@/lib/server/url";
 import { LEGAL } from "@/lib/legal";
 
-/** Public production origin, used when nothing is configured (e.g. local `next build`). */
-export const CANONICAL_ORIGIN = "https://tally.example.com";
+/** Local default origin, used when nothing is configured (e.g. local `next build`). */
+export const CANONICAL_ORIGIN = "http://localhost:3000";
 
 /** Canonical base URL, no trailing slash. */
 export function siteUrl(): string {
-  return configuredAppUrl() ?? (process.env.NODE_ENV === "production" ? CANONICAL_ORIGIN : "http://localhost:3000");
+  return configuredAppUrl() ?? CANONICAL_ORIGIN;
 }
 
 /** Absolute URL for a site path ("/docs" → "https://…/docs"). */

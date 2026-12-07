@@ -1,7 +1,8 @@
 // /api/ingest payload validation + bulk upserts (SPEC "HTTP API" 4).
 import { sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
-import { db } from "@/db";
+import { runBatch } from "@/db";
+import { canonicalModel } from "@/lib/model-name.mjs";
 
 export const MAX_USAGE_ROWS = 5000;
 export const MAX_LIMIT_ROWS = 500;
@@ -148,8 +149,20 @@ export function parseIngest(
       continue;
     }
     const hour = new Date(Math.floor(t / 3600_000) * 3600_000).toISOString();
-    const row = { ...p.data, hour };
-    usage.set([row.provider, row.account_key, row.model, row.project, row.hour, row.source].join("\u0000"), row);
+    const row = { ...p.data, model: canonicalModel(p.data.model), hour };
+    const k = [row.provider, row.account_key, row.model, row.project, row.hour, row.source].join("\u0000");
+    const prev = usage.get(k);
+    if (prev) {
+      // Two raw names can canonicalise to the same model in one payload; sum them.
+      row.input_tokens += prev.input_tokens;
+      row.output_tokens += prev.output_tokens;
+      row.cache_read_tokens += prev.cache_read_tokens;
+      row.cache_write_tokens += prev.cache_write_tokens;
+      row.reasoning_tokens += prev.reasoning_tokens;
+      row.requests += prev.requests;
+      row.cost_usd += prev.cost_usd;
+    }
+    usage.set(k, row);
   }
 
   const limits = new Map<string, LimitIn>();
@@ -188,6 +201,13 @@ function providerTitle(p: string) {
     copilot: "Copilot",
     gemini: "Gemini",
     cursor: "Cursor",
+    opencode: "OpenCode",
+    opencodego: "OpenCode Go",
+    clinepass: "ClinePass",
+    hermes: "Hermes Agent",
+    pi: "Pi",
+    kimi: "Kimi",
+    zai: "z.ai",
   };
   return known[p] ?? p.charAt(0).toUpperCase() + p.slice(1);
 }
@@ -223,7 +243,7 @@ function explicitAccounts(d: ParsedIngest) {
 
 const json = (v: unknown) => sql`${JSON.stringify(v)}::jsonb`;
 
-/** Build every statement of an ingest; executed as one transactional neon batch. */
+/** Build every statement of an ingest; executed in one transaction. */
 export function buildIngestStatements(userId: string, deviceId: string, d: ParsedIngest): SQL[] {
   const stmts: SQL[] = [];
   const explicit = explicitAccounts(d);
@@ -366,9 +386,8 @@ export function buildIngestStatements(userId: string, deviceId: string, d: Parse
   return stmts;
 }
 
-/** Execute all ingest statements in one transactional HTTP round trip. */
+/** Execute all ingest statements in one transaction. */
 export async function applyIngest(userId: string, deviceId: string, d: ParsedIngest): Promise<void> {
   const stmts = buildIngestStatements(userId, deviceId, d);
-  const queries = stmts.map((s) => db.execute(s));
-  await db.batch(queries as unknown as Parameters<typeof db.batch>[0]);
+  await runBatch(stmts);
 }

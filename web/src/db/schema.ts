@@ -102,7 +102,7 @@ export const deviceCodes = pgTable("device_codes", {
   os: text("os").notNull().default(""),
   arch: text("arch").notNull().default(""),
   agentVersion: text("agent_version").notNull().default(""),
-  // Where the `tally login` request came from (Vercel IP geolocation, approximate).
+  // Where the `tally login` request came from (approx. client geolocation, when available).
   // Shown on the approval page so a phished code from elsewhere stands out.
   requestCountry: text("request_country").notNull().default(""),
   requestRegion: text("request_region").notNull().default(""),

@@ -5,7 +5,6 @@ import { maybeUser } from "@/lib/data/auth";
 import { Logo } from "@/components/logo";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { DashNav } from "@/components/dashboard/nav";
-import { SignOutButton } from "@/components/sign-out-button";
 import { NOINDEX } from "@/lib/seo";
 
 export const metadata: Metadata = { ...NOINDEX };
@@ -16,12 +15,11 @@ async function UserBox() {
   return (
     <div className="grid gap-2">
       <div className="min-w-0">
-        <p className="eyebrow">Signed in</p>
+        <p className="eyebrow">Owner</p>
         <p className="font-mono text-xs truncate" title={user.email}>
           {user.email}
         </p>
       </div>
-      <SignOutButton className="btn btn-sm w-full" />
     </div>
   );
 }

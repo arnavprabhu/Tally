@@ -2,25 +2,39 @@
 //
 //   - Local logs: `opencode-go` assistant rows from ~/.local/share/opencode/opencode.db
 //     (recorded cost is authoritative).
-//   - Limits: GET https://opencode.ai/zen/go/v1/usage (rolling 5h / weekly / monthly) with
-//     the Go API key the OpenCode CLI already stored (credential table or auth.json
-//     "opencode-go"), an active unexpired OpenCode OAuth login, or OPENCODE_API_KEY /
-//     `tally keys set opencodego`.
+//   - Limits: GET https://opencode.ai/inference/go/v1/usage (rolling 5h / weekly / monthly,
+//     with each meter's status and reset time) using the Go API key the OpenCode CLI already
+//     stored (credential table or auth.json "opencode-go"), an active unexpired OpenCode
+//     OAuth login, or OPENCODE_API_KEY / `tally keys set opencodego`.
+//
+// Prices for the API-equivalent cost come from GET /inference/go/v1/models (public, live),
+// falling back to the embedded pricing table for models it doesn't list. The usage and
+// models endpoints are the documented OpenCode Go endpoints (opencode.ai/docs/console/go
+// § Endpoints). The key normally lives in OpenCode's own store; nothing extra needs to be
+// configured in Tally.
 package opencodego
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"path/filepath"
 	"strings"
 
 	"github.com/arnavprabhu/tally/agent/internal/core"
+	"github.com/arnavprabhu/tally/agent/internal/pricing"
 	kit "github.com/arnavprabhu/tally/agent/internal/providers/cliagentkit"
 )
 
 const id = "opencodego"
 
-var usageURL = "https://opencode.ai/zen/go/v1/usage"
+// OpenCode Go API (official base: https://opencode.ai/inference/go).
+const baseURL = "https://opencode.ai/inference/go"
+
+var (
+	usageURL  = baseURL + "/v1/usage"
+	modelsURL = baseURL + "/v1/models"
+)
 
 type provider struct{}
 
@@ -33,8 +47,8 @@ func (provider) Info() core.Info {
 		Kinds:       []core.Kind{core.KindLocalLogs, core.KindLocalAuth, core.KindAPIKey},
 		EnvKeys:     []string{"OPENCODE_API_KEY"},
 		DefaultOn:   true,
-		Description: "OpenCode Go usage from local OpenCode history + 5h/weekly/monthly quota",
-		Docs:        "Reads opencode-go rows in ~/.local/share/opencode/opencode.db; quota via the OpenCode CLI's stored Go key/login or OPENCODE_API_KEY",
+		Description: "OpenCode Go usage from local OpenCode history (live model prices) + 5h/weekly/monthly quota",
+		Docs:        "Reads opencode-go rows in ~/.local/share/opencode/opencode.db; cost from the live Go model catalog; quota via the OpenCode CLI's stored Go key/login or OPENCODE_API_KEY",
 	}
 }
 
@@ -68,9 +82,18 @@ func (provider) Collect(ctx context.Context, env *core.Env) (*core.Result, error
 	if err != nil {
 		errs = append(errs, err)
 	}
-	res.Events = kit.FilterSince(env, kit.OpenCodeEvents(id, rows, func(r kit.OpenCodeRow) bool {
+	var prices priceMap
+	for _, r := range rows {
+		if r.ProviderID == "opencode-go" {
+			// The Go model catalog is public and authoritative for these models; it also
+			// covers new models before they reach the embedded pricing table.
+			prices = fetchPrices(ctx, env)
+			break
+		}
+	}
+	res.Events = kit.FilterSince(env, kit.OpenCodeEventsPriced(id, rows, func(r kit.OpenCodeRow) bool {
 		return r.ProviderID == "opencode-go"
-	}))
+	}, prices.lookup))
 
 	token, explicit := resolveToken(ctx, env)
 	if token != "" {
@@ -136,5 +159,115 @@ func parseUsage(body map[string]any, env *core.Env) []core.Limit {
 		return nil
 	}
 	// The public Go usage API reports percentages in 0…100 units.
-	return kit.OpenCodeGoLimits(id, "", kit.Map(usage["rolling"]), kit.Map(usage["weekly"]), kit.Map(usage["monthly"]), env.Now, false)
+	limits := kit.OpenCodeGoLimits(id, "", kit.Map(usage["rolling"]), kit.Map(usage["weekly"]), kit.Map(usage["monthly"]), env.Now, false)
+	// Each meter also carries status ("ok" or "rate-limited"); surface the latter.
+	for i := range limits {
+		var meter map[string]any
+		switch limits[i].Window {
+		case "session":
+			meter = kit.Map(usage["rolling"])
+		case "weekly":
+			meter = kit.Map(usage["weekly"])
+		case "monthly":
+			meter = kit.Map(usage["monthly"])
+		}
+		if kit.Str(meter["status"]) == "rate-limited" && !strings.Contains(limits[i].Label, "rate-limited") {
+			limits[i].Label += " · rate-limited"
+		}
+	}
+	return limits
+}
+
+// priceMap holds live OpenCode Go model prices (USD per token) keyed by the model ids
+// the CLI records, plus their canonical spellings.
+type priceMap map[string]pricing.Price
+
+func (m priceMap) lookup(model string) (pricing.Price, bool) {
+	model = strings.ToLower(strings.TrimSpace(model))
+	if model == "" {
+		return pricing.Price{}, false
+	}
+	for _, k := range []string{model, pricing.Canonical(model)} {
+		if p, ok := m[k]; ok {
+			return p, true
+		}
+	}
+	return pricing.Price{}, false
+}
+
+type goModelList struct {
+	Data []struct {
+		ID          string `json:"id"`
+		CanonicalID string `json:"canonical_id"`
+		Cost        struct {
+			Text struct {
+				Input struct {
+					Price float64 `json:"price"`
+					Cache struct {
+						Read  json.RawMessage `json:"read"`
+						Write json.RawMessage `json:"write"`
+					} `json:"cache"`
+				} `json:"input"`
+				Output struct {
+					Price float64 `json:"price"`
+				} `json:"output"`
+			} `json:"text"`
+		} `json:"cost"`
+	} `json:"data"`
+}
+
+// fetchPrices reads GET /inference/go/v1/models (public). Prices there are USD per 1M
+// tokens; the table stores USD per token. Failures keep the embedded pricing table.
+func fetchPrices(ctx context.Context, env *core.Env) priceMap {
+	var body goModelList
+	if err := kit.FetchJSON(ctx, env.HTTP, "GET", modelsURL, nil, nil, &body); err != nil {
+		if env.Logf != nil {
+			env.Logf("opencodego: live model prices unavailable: %v", err)
+		}
+		return nil
+	}
+	m := priceMap{}
+	prices := make([]pricing.Price, len(body.Data))
+	for i, mod := range body.Data {
+		p := pricing.Price{
+			Input:  mod.Cost.Text.Input.Price / 1e6,
+			Output: mod.Cost.Text.Output.Price / 1e6,
+		}
+		if v, ok := perMillion(mod.Cost.Text.Input.Cache.Read); ok {
+			p.CacheRead = &v
+		}
+		if v, ok := perMillion(mod.Cost.Text.Input.Cache.Write); ok {
+			p.CacheWrite = &v
+		}
+		prices[i] = p
+		if k := strings.ToLower(strings.TrimSpace(mod.ID)); k != "" {
+			m[k] = p
+		}
+	}
+	// Canonical spellings only fill gaps so an exact id always wins.
+	for i, mod := range body.Data {
+		for _, k := range []string{mod.CanonicalID, pricing.Canonical(mod.CanonicalID)} {
+			k = strings.ToLower(strings.TrimSpace(k))
+			if k == "" {
+				continue
+			}
+			if _, dup := m[k]; !dup {
+				m[k] = prices[i]
+			}
+		}
+	}
+	return m
+}
+
+// perMillion converts a per-1M-token JSON number to USD per token. Tiered objects
+// (e.g. cache-write by TTL) are ignored, falling back to the input rate.
+func perMillion(raw json.RawMessage) (float64, bool) {
+	if len(raw) == 0 {
+		return 0, false
+	}
+	var v float64
+	if json.Unmarshal(raw, &v) != nil {
+		return 0, false
+	}
+	return v / 1e6, true
 }

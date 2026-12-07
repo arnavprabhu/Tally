@@ -22,12 +22,12 @@ If a user asks you to set up Tally (or to track their AI usage, cost or limits):
 
 1. Install the agent (macOS or Linux, no root): \`${install}\`
    - Without a terminal the installer sets up the background service without asking (it idles until the machine is linked). To install only the binary, pipe into \`TALLY_SKIP_SERVICE=1 sh\` instead of \`sh\`.
-2. Link the machine: \`tally login\`. This prints a short code and opens ${absUrl("/device")}; the **user** must approve it in their browser while signed in (you cannot approve it for them).
+2. Link the machine: \`tally login\`. This prints a short code and opens ${absUrl("/device")}; approve it in the browser (no sign-in is required).
 3. Verify: \`tally status\` (server, device, last sync) and \`tally providers\` (which tools were detected).
 4. Optional API billing sources: \`tally keys set <provider-id>\` prompts for a key without echo. Keys stay on the machine. Never ask the user to paste keys into chat.
 5. Show the user exactly what is uploaded with \`tally sync --dry-run\`.
 
-The dashboard is at ${absUrl("/dashboard")} (sign-in required). Provider ids are listed at ${absUrl("/providers")}.`;
+The dashboard is at ${absUrl("/dashboard")} (no sign-in). Provider ids are listed at ${absUrl("/providers")}.`;
 }
 
 export async function buildLlmsTxt(): Promise<string> {

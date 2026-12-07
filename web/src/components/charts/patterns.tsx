@@ -12,7 +12,8 @@ const BG = { fill: "var(--bg)" } as const;
 
 export const SERIES_COUNT = 10;
 
-export function seriesFill(i: number): string {
+export function seriesFill(i: number, color?: string | null): string {
+  if (color) return color;
   return `var(--s${((i % SERIES_COUNT) + SERIES_COUNT) % SERIES_COUNT})`;
 }
 
@@ -65,12 +66,12 @@ export function PatternDefs() {
   );
 }
 
-export function Swatch({ index, size = 12 }: { index: number; size?: number }) {
+export function Swatch({ index, size = 12, color }: { index: number; size?: number; color?: string }) {
   return (
     <span
       aria-hidden="true"
       className="inline-block shrink-0"
-      style={{ width: size, height: size, background: seriesFill(index) }}
+      style={{ width: size, height: size, background: seriesFill(index, color) }}
     />
   );
 }

@@ -69,13 +69,12 @@ export default function TermsPage() {
         </p>
       </Section>
 
-      <Section id="account" n={++n} title="Your account">
+      <Section id="account" n={++n} title="Your install">
         <List>
           <li>Give accurate information and keep your email address current.</li>
           <li>
-            Keep your password, sign-in links and machine tokens secure, and approve machine sign-in requests only for
-            computers you control. You are responsible for activity under your account, including data sent by machines
-            you approved.
+            Keep your machine tokens secure, and approve machine sign-in requests only for computers you control. You
+            are responsible for activity under your install, including data sent by machines you approved.
           </li>
           <li>
             Tell us promptly at <Mail /> if you suspect unauthorized use. You can revoke any machine at any time on the{" "}

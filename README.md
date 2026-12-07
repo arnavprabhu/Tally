@@ -6,16 +6,20 @@ Tally tracks how much you use AI coding tools and what it costs, across all of y
 machines and accounts, in one dashboard. A small agent runs on each machine. It reads the
 usage logs and quota APIs your tools already have, and uploads only hourly totals.
 
-Live at **https://tally.example.com**
+Tally is self-hosted on **tally-server** (Ubuntu 26.04) and reachable only over Tailscale at
+**https://tally.example.com**. It is a single-user install with no sign-in: every
+request is the owner account named by `TALLY_OWNER_EMAIL` (default
+`owner@example.com`), so the dashboard opens straight away.
 
 ```sh
 curl -fsSL https://tally.example.com/install.sh | sh
 tally login
 ```
 
-The first command installs the agent and its background service. The second links the
-machine to your account. Syncing starts a few seconds after you approve the machine in
-your browser, and the agent updates itself once a day after that.
+The first command installs the agent and its background service. The second links this
+machine to the install through a device-code flow: it shows a code, you approve it at
+`/device` in the browser, and syncing starts a few seconds later. The agent updates itself
+once a day after that.
 
 ---
 
@@ -37,14 +41,15 @@ There are breakdowns by provider, account, model, project and machine.
 
 ## Supported tools
 
-**111 providers.** The agent detects them automatically. Nothing is enabled unless it is
+**111 sources — providers and harnesses.** The agent detects them automatically. Nothing is enabled unless it is
 found on the machine or you give it a key.
 
 - **Local logs** (token-level usage, no key needed): Claude Code, Codex, Gemini CLI,
-  GitHub Copilot CLI, Grok CLI, Hermes Agent, OpenCode / OpenCode Go, Kilo, Factory Droid,
+  GitHub Copilot CLI, Grok CLI, Hermes Agent, OpenCode (harness), Kilo, Factory Droid,
   Pi, Muse Code, UraionCode, JetBrains AI.
 - **Plan and quota APIs** (from your existing login): Claude, ChatGPT/Codex, Cursor,
-  SuperGrok, Copilot, Antigravity, Augment, Kiro, ClinePass, Hugging Face and more.
+  SuperGrok, Copilot, Antigravity, Augment, Kiro, ClinePass, OpenCode Go (provider),
+  Hugging Face and more.
 - **Billing APIs** (with a key, which stays on the machine): OpenAI, Anthropic (Claude
   Platform), OpenRouter, AWS Bedrock, Azure OpenAI, Mistral, DeepSeek, Groq, Fireworks,
   DeepInfra, and dozens of gateways and resellers.
@@ -72,12 +77,12 @@ Account ids are hashed before upload. You can inspect every byte with
 ## How it works
 
 ```
- your machines                                    tally.example.com (Vercel)
+ your machines                                    tally-server (Tailscale)
 ┌───────────────────────────────┐                ┌─────────────────────────────────┐
-│ tally daemon (launchd/systemd)│  hourly totals │ Next.js 16 · Better Auth        │
-│  ├ reads local tool logs      │ ─────────────▶ │ /api/ingest → Neon Postgres     │
+│ tally daemon (launchd/systemd)│  hourly totals │ Next.js 16 · single-user        │
+│  ├ reads local tool logs      │ ─────────────▶ │ /api/ingest → local Postgres 18 │
 │  ├ polls quota/billing APIs   │  device token  │ dashboard · alerts · CSV export │
-│  └ dedupes, buckets by hour   │                │ daily cron (cleanup, summaries) │
+│  └ dedupes, buckets by hour   │                │ daily job (cleanup, summaries)  │
 └───────────────────────────────┘                └─────────────────────────────────┘
 ```
 
@@ -86,9 +91,11 @@ Account ids are hashed before upload. You can inspect every byte with
   an hour for the whole fleet. Uploads are idempotent absolute totals per
   (machine, provider, account, model, project, hour), so retries and several machines
   never double count.
-- **Web** (`web/`, Next.js 16 App Router with TypeScript and Tailwind v4, Drizzle on Neon
-  Postgres, Better Auth with GitHub). Machines link through a device-code flow, and the
-  server stores only the hash of each device token.
+- **Web** (`web/`, Next.js 16 App Router with TypeScript and Tailwind v4, Drizzle + `pg` on
+  Postgres 18). It runs on `tally-server` as the systemd user unit `tally-web` on
+  `127.0.0.1:3000`, published by `tailscale serve`; Postgres listens on localhost only.
+  Single-user owner account with no sign-in. Machines link through a device-code flow, and
+  the server stores only the hash of each device token.
 - **[`SPEC.md`](SPEC.md)** is the contract between the two: the schema, the HTTP API, the
   privacy rules and the agent CLI.
 
@@ -133,9 +140,23 @@ The installer refuses to run through `sudo`, because Tally is a per-user install
 
 ## Development
 
-**Requirements:** Go 1.27+, Node 20+, pnpm 9.
+**Requirements:** Go 1.27+, Node 20+, pnpm 9, and Postgres 15+ (the host runs 18).
+
+In production the database lives on `tally-server` and listens on localhost only. To use it
+from the Mac, keep a tunnel open in another terminal and point `DATABASE_URL` at it:
 
 ```sh
+ssh -L 5432:127.0.0.1:5432 tally-server
+# DATABASE_URL=postgresql://localhost:5432/tally
+```
+
+Or run a throwaway local Postgres (Homebrew `postgresql@18`, Postgres.app, Docker) and
+`createdb tally`.
+
+```sh
+# one-time database setup, for a local Postgres
+createdb tally
+
 # agent
 cd agent
 make build            # → bin/tally (version from agent/VERSION)
@@ -144,25 +165,56 @@ go run ./cmd/tally sync --dry-run
 
 # web
 cd web
+cp .env.example .env.local   # set DATABASE_URL and CRON_SECRET (openssl rand -base64 32)
 pnpm install
+pnpm db:migrate       # creates the schema from drizzle/
+pnpm db:restore       # optional: load the old hosted DB dump from .local-backup/neon-dump
+pnpm build:agent      # optional: tarballs + installer under public/downloads
 pnpm dev              # http://localhost:3000
 pnpm typecheck && pnpm lint && pnpm build
 pnpm db:generate      # after editing src/db/schema.ts → drizzle/*.sql
-pnpm db:migrate
 ```
 
-**Web environment** (`web/.env.local`; see SPEC.md for details):
+`pnpm db:normalize-models` and `pnpm db:backfill-pricing` rewrite historical rows; both
+have dry runs (`node scripts/normalize-models.mjs --dry-run`,
+`node scripts/backfill-pricing.mjs --dry-run`). See [Models and pricing](#models-and-pricing).
 
-- Database and auth: `DATABASE_URL`, `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`,
-  `NEXT_PUBLIC_APP_URL`.
-- Social login: `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` (optionally `GOOGLE_*`).
+**Web environment** (`web/.env.local`; see SPEC.md for details).
+
+- Database and owner: `DATABASE_URL`, `NEXT_PUBLIC_APP_URL` (in production
+  `https://tally.example.com`; `/install.sh` reads it), `TALLY_OWNER_EMAIL`
+  (default `owner@example.com`; that row must exist in `user`).
 - Email and push: `RESEND_API_KEY`, `EMAIL_FROM`, `NEXT_PUBLIC_VAPID_PUBLIC_KEY`,
   `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`.
 - Cron and agent tuning: `CRON_SECRET`, plus the optional `TALLY_SYNC_INTERVAL_SECONDS`
   and `TALLY_MIN_AGENT_VERSION`.
 
-Without Resend, emails are not sent. In development, email and password sign-in is also
-available.
+Without Resend, emails are printed to the server console instead of being sent. There is
+no sign-in: open `/dashboard` directly.
+
+The daily housekeeping endpoint runs at `GET /api/cron/daily` and needs
+`Authorization: Bearer $CRON_SECRET`. Alerts themselves are evaluated on every ingest;
+a local cron/launchd job only needs to call the daily endpoint once a day.
+
+### Models and pricing
+
+Model names are canonicalised on ingest by `web/src/lib/model-name.mjs` so one model from
+different routers or local builds is one row. It strips router prefixes (`cline-pass/`,
+`deepseek/`, `nvidia-`, `vmc/`, `cw-`), deployment tags (`-1017`), fallback aliases, role and
+release tags (`-trial`, `-preview`, `-control`, `-build`, `-thinking`), reasoning-effort
+suffixes (`-xhigh/-high/-medium/-low`), context tags (`[1m]`, `-900k`) and `:free`; folds
+local quantisation and build tags (`Q4_K_XL`, `oQ6e`, `MLX-4bit`, `nvfp4`, `GSQ-RCO`,
+`Sushi`, `REAP`, `splash`, `coder`, `pi-adapted`) onto the base model; and resolves local
+aliases (`qwen35b`, `lfm2.5-24b-a2b`, the Nemotron sizes, the ornith base, swift builds).
+The database currently holds 89 distinct model names.
+
+Pricing is the LiteLLM table plus CodexBar fallbacks, refreshed with
+`agent/scripts/update-pricing.sh` (or `make pricing` in `agent/`), which writes
+`agent/internal/pricing/pricing.json` and copies it to `web/public/pricing.json` for
+`GET /api/pricing`. Current version `2026.12.04-155abb65`, 3,730 models; agents embed the
+same table at build time, so rebuild and reinstall them after a refresh. Historical rows
+with `cost_usd = 0`, tokens and a known price can be repriced with
+`pnpm db:backfill-pricing` — only those rows are touched.
 
 ### Versioning and releases
 
@@ -177,11 +229,11 @@ of truth.
   back it up. `TALLY_NO_RELEASE=1 git commit …` commits agent code without releasing it.
 - Bump by hand for bigger releases: `scripts/bump-version.sh minor` or
   `scripts/bump-version.sh major`.
-- Every push to `main` deploys to Vercel. The build (`web/scripts/build-agent.sh`)
-  reproducibly cross-compiles the agent for darwin and linux on amd64 and arm64 (pinned,
-  checksum-verified Go toolchain) and publishes the tarballs, `checksums.txt` and
-  `version.txt` under `/downloads`. It publishes `release.txt{,.sig}` only if its binaries
-  match the signed manifest byte for byte.
+- Build and run everything locally: `pnpm build:agent` (reproducibly cross-compiles the
+  agent for darwin and linux on amd64 and arm64 with a pinned, checksum-verified Go
+  toolchain) publishes the tarballs, `checksums.txt` and `version.txt` under
+  `web/public/downloads/`; `pnpm build && pnpm start` serves them. It publishes
+  `release.txt{,.sig}` only if its binaries match the signed manifest byte for byte.
 - Installed agents pick up a signed release within a day; unsigned builds are never
   pushed to them.
 
@@ -192,6 +244,9 @@ agent/          Go agent: cmd/tally, internal/{cli,runtime,providers,service,upl
   docs/         per-provider integration notes
   VERSION       agent release version
 web/            Next.js app: src/app (pages + /api), src/db (Drizzle schema), drizzle/ (migrations)
+  src/lib/server/  owner lookup (session.ts), ingest, alerts, push
+  src/lib/model-name.mjs  model canonicalisation used on ingest
+  scripts/      restore-dump.mjs, normalize-models.mjs, backfill-pricing.mjs, build-agent.sh
 scripts/        repo tooling (version bump, release signing)
 .githooks/      pre-commit (agent version bump + release signing)
 SPEC.md         shared contract between agent and web

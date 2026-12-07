@@ -5,7 +5,7 @@ import { shortDayLabel } from "@/lib/data/period";
 export type StackedBarsProps = {
   buckets: string[];
   granularity: "hour" | "day";
-  series: { key: string; label: string; index: number; total?: number }[];
+  series: { key: string; label: string; index: number; total?: number; color?: string }[];
   values: number[][]; // [bucket][series]
   format: (n: number) => string;
   currentBucket?: string;
@@ -51,17 +51,30 @@ export function StackedBars({ buckets, granularity, series, values, format, curr
   };
   const peak = totals.indexOf(max);
 
+  // X-axis labels: every `labelEvery`th bucket, plus the current bucket (drawn bold). Any regular
+  // label close enough to collide with the current one is dropped. Widths are estimated in the
+  // view's SVG units (960 wide, 80 of margin; 10.5px mono ≈ 6.4 units per character).
+  const cur = currentBucket ? buckets.indexOf(currentBucket) : -1;
+  const band = (960 - 80) / n;
+  const textW = (s: string) => s.length * 6.4;
+  const xLabels = buckets.map((b, i) => (i % labelEvery === 0 || i === cur ? xLabel(b) : ""));
+  if (cur >= 0)
+    for (let i = 0; i < n; i++)
+      if (i !== cur && xLabels[i] && Math.abs(i - cur) * band < (textW(xLabels[i]) + textW(xLabels[cur])) / 2 + 6)
+        xLabels[i] = "";
+
   return (
     <StackedBarsView
       title={title}
       ariaLabel={`${title}. Peak ${format(max)}${peak >= 0 && max > 0 ? ` on ${heading(buckets[peak])}` : ""}. Hover or focus a bar for the split by ${splitBy}.`}
       buckets={buckets}
-      xLabels={buckets.map((b, i) => (i % labelEvery === 0 ? xLabel(b) : ""))}
+      xLabels={xLabels}
       headings={buckets.map(heading)}
       series={series.map((s, si) => ({
         key: s.key,
         label: s.label,
         index: s.index,
+        color: s.color,
         total: format(s.total ?? values.reduce((a, row) => a + (row[si] ?? 0), 0)),
       }))}
       values={values}
@@ -82,7 +95,7 @@ export function Legend({
   series,
   format,
 }: {
-  series: { key: string; label: string; index: number; total: number }[];
+  series: { key: string; label: string; index: number; total: number; color?: string }[];
   format: (n: number) => string;
 }) {
   if (!series.length) return null;
@@ -90,7 +103,7 @@ export function Legend({
     <ul className="flex flex-wrap gap-x-5 gap-y-2">
       {series.map((s) => (
         <li key={s.key} className="flex items-center gap-2 font-mono text-xs">
-          <span aria-hidden="true" className="inline-block w-3 h-3 shrink-0" style={{ background: seriesFill(s.index) }} />
+          <span aria-hidden="true" className="inline-block w-3 h-3 shrink-0" style={{ background: seriesFill(s.index, s.color) }} />
           <span className="uppercase font-bold tracking-wider">{s.label}</span>
           <span className="text-muted tabular-nums">{format(s.total)}</span>
         </li>

@@ -1,5 +1,5 @@
 // Alert evaluation — runs after ingest for that user, at most once per ALERT_EVAL_INTERVAL_MS
-// (Vercel Hobby has daily crons only).
+// (a local scheduler can call /api/cron/daily; alerts themselves fire on every ingest).
 import { sql } from "drizzle-orm";
 import { queryRows, num, numOrNull, toDate } from "./db-util";
 import { getSpendByAccount, getSpendTotals, type AccountSpend, type CostBasis, type SpendScope, type SpendTotals } from "./metrics";

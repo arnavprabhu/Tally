@@ -3,7 +3,7 @@
 //   node scripts/seed-demo.mjs you@example.com [--days 30] [--reset]
 // Uses DATABASE_URL from web/.env.local. Idempotent: demo devices are recreated, accounts upserted.
 import { config } from "dotenv";
-import { neon } from "@neondatabase/serverless";
+import { Pool } from "pg";
 import { createHash, randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
@@ -22,8 +22,11 @@ if (!process.env.DATABASE_URL) {
   console.error("DATABASE_URL missing (web/.env.local)");
   process.exit(1);
 }
-const sql = neon(process.env.DATABASE_URL);
-const q = (text, params = []) => sql.query(text, params);
+const pool = new Pool({
+  connectionString: process.env.DATABASE_URL,
+  ssl: /(^|@)(localhost|127\.0\.0\.1|\[::1\])(:|\/)/.test(process.env.DATABASE_URL) ? false : undefined,
+});
+const q = async (text, params = []) => (await pool.query(text, params)).rows;
 
 // deterministic PRNG
 let seed = 42;
@@ -199,3 +202,4 @@ for (const [provider, window, label, pct, used, limit, unit, resetsAt, periodH] 
 }
 
 console.log(`seeded ${rows.length} usage rows, ${devices.length} devices, ${accounts.length} accounts, ${LIMITS.length} limits for ${email}`);
+await pool.end();

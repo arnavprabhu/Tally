@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState, useEffect, useRef, useState } from "react";
-import { deleteAccount, saveSettings, type DeleteState, type SettingsState } from "./actions";
+import { saveSettings, type SettingsState } from "./actions";
 
 export function SettingsForm({
   zones,
@@ -94,37 +94,6 @@ export function SettingsForm({
           </span>
         )}
       </div>
-    </form>
-  );
-}
-
-export function DeleteAccountForm({ email }: { email: string }) {
-  const [state, action, pending] = useActionState<DeleteState, FormData>(deleteAccount, {});
-  const [value, setValue] = useState("");
-  const ok = value.trim() === "DELETE" || value.trim().toLowerCase() === email.toLowerCase();
-  return (
-    <form action={action} className="grid gap-3">
-      <label className="grid gap-1">
-        <span className="label">
-          Type <span className="kbd">DELETE</span> to confirm
-        </span>
-        <input
-          name="confirm"
-          value={value}
-          onChange={(e) => setValue(e.target.value)}
-          className="input"
-          autoComplete="off"
-          spellCheck={false}
-        />
-      </label>
-      {state.error && (
-        <p className="font-mono text-xs" role="alert">
-          ERR {state.error}
-        </p>
-      )}
-      <button type="submit" className="btn hatch-faint w-full sm:w-auto justify-self-start" disabled={!ok || pending}>
-        {pending ? "Deleting…" : "Delete my account and all data"}
-      </button>
     </form>
   );
 }

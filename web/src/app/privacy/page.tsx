@@ -48,6 +48,12 @@ export default function PrivacyPage() {
             <code className="kbd">tally</code> agent and installer, and the emails and browser notifications we send
             (together, the &ldquo;Service&rdquo;).
           </p>
+          <p>
+            <strong>Local-only, single-user build.</strong> This copy of Tally runs on your own machine. The hosted
+            service has been shut down: there is no Vercel deployment, no hosted database, no analytics and no
+            sign-in. You do not create an account. Sections that describe the former hosted, multi-user service are
+            kept for transparency and history.
+          </p>
           <p className="text-[15px] text-muted">
             Please also read the <Link href="/terms" className="link">Terms of Service</Link> and the{" "}
             <Link href="/cookies" className="link">Cookie Policy</Link>.
@@ -77,32 +83,23 @@ export default function PrivacyPage() {
           <li>We use your information only to run Tally for you. We do not sell it, rent it, or use it for advertising.</li>
           <li>We do not use your information to train AI models.</li>
           <li>
-            We use a small number of service providers (hosting, database, email, sign-in) who process data on our
+            We use a small number of service providers (email, push) who process data on our
             behalf. They are listed in <a href="#share" className="link">section 7</a>.
           </li>
           <li>
-            You can export your usage data and delete your account and all associated data at any time from{" "}
-            <Link href="/dashboard/settings" className="link">Settings</Link>.
+            You can export your usage data at any time from{" "}
+            <Link href="/dashboard/settings" className="link">Settings</Link>. The database is yours.
           </li>
-          <li>We only set cookies needed to sign you in and keep the Service secure, plus an optional theme preference.</li>
+          <li>We set no account cookies; only an optional theme preference is stored in your browser.</li>
         </List>
       </Section>
 
       <Section id="collect" n={++n} title="Information we collect">
-        <H3>3.1 Account information (from you)</H3>
-        <List>
-          <li>Email address and name.</li>
-          <li>
-            If you sign up with a password: a salted, one-way hash of your password (we never store or see the password
-            itself).
-          </li>
-          <li>
-            If you sign in with GitHub: your GitHub account ID, name, email address and profile picture URL, as shared by
-            GitHub with your permission. GitHub also returns access tokens; we do not use them, and they are stored
-            encrypted.
-          </li>
-          <li>Whether your email address is verified, your plan (currently always &ldquo;free&rdquo;) and when your account was created or updated.</li>
-        </List>
+        <H3>3.1 Owner information</H3>
+        <p>
+          This single-user build has no sign-up, sign-in, passwords or OAuth. The database contains one owner row with
+          an email address and name; it labels the dashboard and links machines to this install.
+        </p>
 
         <H3>3.2 Information from the Tally agent</H3>
         <p>When you link a computer and run the agent, it sends the following to Tally:</p>
@@ -170,13 +167,9 @@ export default function PrivacyPage() {
 
         <H3>3.6 Website analytics</H3>
         <p>
-          We use Vercel Web Analytics to count page views. It does not use cookies or store anything on your device. It
-          receives the page address (we remove query strings and fragments before sending), the referring page, and
-          your approximate location (such as country or region), device type, browser and operating system, which
-          Vercel derives from the request.
-          Vercel recognizes a returning visitor only within the same day, using a hash of request data that is
-          discarded after 24 hours. Analytics are turned off if your browser sends a Global Privacy Control or Do Not
-          Track signal, or if you opt out on the <Link href="/cookies" className="link">Cookie Policy</Link> page.
+          This local-only build ships no analytics and no third-party scripts. No page views, referrers or device
+          details leave your machine. If analytics are added later, this policy and the{" "}
+          <Link href="/cookies" className="link">Cookie Policy</Link> will be updated first.
         </p>
 
         <H3>3.7 Communications</H3>
@@ -217,10 +210,10 @@ export default function PrivacyPage() {
       <Section id="use" n={++n} title="How we use information">
         <p>We use personal information only to:</p>
         <List>
-          <li>create and secure your account and sign you in;</li>
-          <li>link your computers and receive their usage data;</li>
+          <li>identify the owner account and link your computers;</li>
+          <li>receive their usage data;</li>
           <li>show your dashboard, compute cost estimates and track plan limits;</li>
-          <li>send the alerts, weekly summaries and push notifications you turn on, and service emails (sign-in links, email verification, password resets);</li>
+          <li>send the alerts, weekly summaries and push notifications you turn on;</li>
           <li>prevent abuse, rate-limit requests, detect and fix errors, and keep the Service secure;</li>
           <li>understand, in aggregate, which pages are used so we can improve the Service;</li>
           <li>tell you about important changes to the Service or these policies; and</li>
@@ -240,7 +233,6 @@ export default function PrivacyPage() {
           rows={[
             ["Providing your account, the agent, the dashboard, alerts you set up and service emails", "Performance of a contract (Art. 6(1)(b) GDPR)"],
             ["Security, rate limiting, abuse prevention, server logs, error fixing", "Our legitimate interest in keeping the Service secure and working (Art. 6(1)(f))"],
-            ["Cookie-free aggregate analytics", "Our legitimate interest in understanding how the Service is used (Art. 6(1)(f)); you can opt out at any time"],
             ["Push notifications and weekly summary emails", "Your consent (Art. 6(1)(a)); you can withdraw it at any time in Settings or your browser"],
             ["Keeping records and responding to legal requests", "Compliance with a legal obligation (Art. 6(1)(c))"],
           ]}
@@ -257,27 +249,9 @@ export default function PrivacyPage() {
           head={["Provider", "What they do", "Data involved", "Location"]}
           rows={[
             [
-              <a key="v" href="https://vercel.com/legal/privacy-policy" className="link">Vercel Inc.</a>,
-              "Hosting, content delivery, server logs, cookie-free web analytics",
-              "All data passing through the Service; request logs; analytics events",
-              "United States (content delivery from worldwide edge locations)",
-            ],
-            [
-              <a key="n" href="https://neon.com/privacy-policy" className="link">Neon, Inc.</a>,
-              "Database hosting (runs on Amazon Web Services)",
-              "All data stored by the Service",
-              "United States (AWS us-east-1, Virginia)",
-            ],
-            [
               <a key="r" href="https://resend.com/legal/privacy-policy" className="link">Resend</a>,
               "Sending emails",
               "Your email address and the content of emails we send you",
-              "United States",
-            ],
-            [
-              <a key="g" href="https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement" className="link">GitHub, Inc.</a>,
-              "Sign-in, only if you choose “Continue with GitHub”",
-              "Data GitHub shares with your permission (see 3.1)",
               "United States",
             ],
             [
@@ -302,12 +276,9 @@ export default function PrivacyPage() {
 
       <Section id="transfers" n={++n} title="International transfers">
         <p>
-          Tally is run from the United States and your information is stored and processed in the United States. If
-          you use Tally from outside the United States, your information will be transferred to the United States,
-          where data protection laws may differ from those in your country. Where the GDPR or UK GDPR applies, our
-          service providers transfer and protect personal data under their data processing terms, which rely on the
-          European Commission&rsquo;s Standard Contractual Clauses (and the UK Addendum) or the EU-U.S. Data Privacy
-          Framework where applicable. Contact us for more information.
+          This local-only build stores its database on your own machine, so there is no international transfer of your
+          usage data. If you configure a third-party email or push provider, that provider receives only the email
+          address or encrypted notification described above, under its own terms.
         </p>
       </Section>
 
@@ -315,23 +286,20 @@ export default function PrivacyPage() {
         <Table
           head={["Data", "How long"]}
           rows={[
-            ["Account, settings, machines, usage records, current plan limits, provider accounts, alert rules", "Until you delete them or your account"],
+            ["Account, settings, machines, usage records, current plan limits, provider accounts, alert rules", "Until you delete them"],
             ["Usage records of a machine you delete", "Deleted with the machine (Machines page: revoke, then delete)"],
             ["Plan-limit history", "30 days"],
-            ["Alert history", "400 days, or until you delete your account"],
-            ["Sign-in sessions (with IP address and user-agent)", "Until they expire (7 days after last use) or you sign out; expired sessions are deleted within a day"],
-            ["Sign-in links, email verification and password-reset tokens", "10 minutes to 1 hour; deleted within a day of expiry"],
+            ["Alert history", "400 days, or until you delete it"],
             ["Machine sign-in requests", "Expire after 15 minutes; deleted about an hour later"],
             ["Rate-limit counters", "About one day"],
             ["Push subscriptions", "Until you turn notifications off, delete your account, or the push service reports the subscription is no longer valid"],
-            ["Server logs", "A limited period set by Vercel (typically from hours to a few days), then deleted by Vercel"],
-            ["Analytics", "Aggregated by Vercel; the daily visitor hash is discarded after 24 hours"],
+            ["Server logs", "Local process logs only; kept on this machine until you delete them"],
             ["Emails you send us", "As long as needed to handle your request and keep a record of it"],
           ]}
         />
         <p>
-          When you delete your account, we delete your data from the live database immediately. Copies may remain in
-          our database provider&rsquo;s point-in-time recovery history for up to 30 days before they are overwritten.
+          When you delete your account, we delete your data from the local database immediately. Backups you make
+          yourself are under your control.
           We may keep information longer if the law requires it or to resolve a dispute, and only for that purpose.
         </p>
       </Section>
@@ -388,7 +356,7 @@ export default function PrivacyPage() {
             ["Identifiers", "Name, email address, account and session IDs, IP address, machine hostname", "You, GitHub (if used), your browser, the agent", "Providing and securing the Service"],
             ["Account login credentials (sensitive)", "Email address with password hash", "You", "Signing you in only"],
             ["Internet or network activity", "Pages visited, request logs, browser and device type", "Your browser", "Security, operations, aggregate analytics"],
-            ["Approximate location", "Country or region derived from IP address", "Your browser (via Vercel)", "Aggregate analytics"],
+            ["Approximate location", "Country or region derived from IP address by the network stack", "Your browser (when you connect to a remote service you configured)", "Aggregate analytics only if you enable them"],
             ["Commercial and usage information", "AI usage, costs, plan names and prices, limits", "The agent, you", "Providing the Service"],
           ]}
         />
@@ -410,8 +378,8 @@ export default function PrivacyPage() {
 
       <Section id="signals" n={++n} title="Do Not Track and Global Privacy Control">
         <p>
-          Tally does not track you across other websites. If your browser sends a Global Privacy Control (GPC) or Do
-          Not Track signal, we treat it as a request to opt out and do not send analytics events from that browser.
+          Tally does not track you across other websites. This local-only build sends no analytics events anywhere, so
+          there is nothing to opt out of.
         </p>
       </Section>
 

@@ -40,7 +40,7 @@ func TestLookups(t *testing.T) {
 		{"codex", "gpt-5.1-codex-max", 1.25e-6, 1e-5},
 		{"codex", "gpt-5-codex-high", 1.25e-6, 1e-5},
 		{"codex", "openai/gpt-5-mini", 2.5e-7, 2e-6},
-		{"codex", "gpt-5.6", 4e-6, 2e-5},
+		{"codex", "gpt-5.6", 5e-6, 3e-5},
 		{"openai", "gpt-4o-2024-08-06", 2.5e-6, 1e-5},
 		// Gemini
 		{"gemini", "gemini-2.5-pro", 1.25e-6, 1e-5},

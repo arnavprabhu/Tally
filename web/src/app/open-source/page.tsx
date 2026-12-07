@@ -30,13 +30,11 @@ const AGENT: [string, string, string][] = [
 const WEB: [string, string][] = [
   ["Next.js", "MIT"],
   ["React and React DOM", "MIT"],
-  ["Better Auth", "MIT"],
   ["Drizzle ORM", "Apache 2.0"],
-  ["Neon serverless driver", "MIT"],
+  ["node-postgres (pg)", "MIT"],
   ["Zod", "MIT"],
   ["web-push", "MPL 2.0"],
   ["Resend Node.js SDK", "MIT"],
-  ["Vercel Analytics", "MIT"],
   ["Tailwind CSS", "MIT"],
   ["Space Grotesk and JetBrains Mono fonts", "SIL Open Font License 1.1"],
 ];

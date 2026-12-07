@@ -3,11 +3,16 @@
 Go CLI + background daemon that reads local AI-tool logs / vendor usage APIs, buckets usage
 into UTC hours and uploads **numbers only** to the Tally server (see `/SPEC.md`).
 
+The default server is `https://tally.example.com` (`TALLY_DEFAULT_SERVER` in `make
+release`, baked in with `-ldflags -X main.defaultServer`). Production agents run on the Mac
+as a launchd LaunchAgent and on `tally-server` and `linux-box` as systemd user units.
+
 ```
 make build            # bin/tally
+make install          # build + copy to ~/.local/bin/tally
 make test-core        # runtime, cli, pricing, upload, config, cache, state, service tests
 make pricing          # refresh internal/pricing/pricing.json from LiteLLM (+ web/public/pricing.json)
-make release TALLY_DEFAULT_SERVER=https://tally.example.com   # version from ./VERSION
+make release          # cross-compile, version from ./VERSION, default server baked in
                       # → ../web/public/downloads/tally_<os>_<arch>.tar.gz + checksums.txt + version.txt
 ```
 
@@ -75,10 +80,22 @@ automatically on any commit that changes shipped agent code; bump MINOR/MAJOR yo
 
 ## Pricing
 
+`internal/pricing/pricing.json` is generated from LiteLLM's model price table plus CodexBar
+fallbacks by `scripts/update-pricing.sh` (or `make pricing`); it also copies the file to
+`web/public/pricing.json` for `GET /api/pricing`. Current version `2026.12.04-155abb65`,
+3,730 models. The table is embedded in the binary, so after a refresh run
+`make release` (or `pnpm build:agent` in `web/`) and reinstall the agents on the Mac,
+`tally-server` and `linux-box`.
+
 `pricing.Cost(provider, model, tokens)`: `Input` = uncached prompt tokens, `CacheRead`,
 `CacheWrite`, `Output`, and `Reasoning` (priced at the output rate; only for reasoning
 tokens NOT already in `Output` — Codex/OpenAI include them in output, so leave Reasoning 0
 or subtract). Missing cache rates fall back to the input rate; long-context tiers are not
 applied; unknown models cost 0. Lookup normalises route prefixes (`openai/`, `openrouter/x/`,
 Bedrock `us.anthropic.…-v1:0`, Vertex `@date`), dates, Claude spellings (`claude-4.5-sonnet` →
-`claude-sonnet-4-5`), then falls back to the longest known prefix (`gpt-5-codex-high` → `gpt-5-codex`).
+`claude-sonnet-4-5`), then falls back to the longest known prefix (`gpt-5-codex-high` →
+`gpt-5-codex`).
+
+Pricing lookup only affects cost. Uploaded model names are grouped on the server by
+`web/src/lib/model-name.mjs`, which strips router prefixes, deployment/role/reasoning/context
+tags and local quantisation/build tags so one model is one row.

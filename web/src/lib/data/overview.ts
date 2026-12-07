@@ -6,6 +6,7 @@ import { accountDisplay, listAccounts, listDevices, type AccountRow } from "./co
 import { getLimits, type LimitItem } from "./limits";
 import type { Period } from "./period";
 import { providerName } from "./format";
+import { modelFamilyColor } from "@/lib/model-colors";
 
 export type Metric = "api" | "real" | "tokens";
 
@@ -42,9 +43,11 @@ export type BreakdownRow = {
   requests: number;
   share: number; // 0..1
   seriesIndex?: number;
+  /** Fixed family color, when the row is a known model/provider family. */
+  color?: string;
 };
 
-export type ChartSeries = { key: string; label: string; index: number; total: number };
+export type ChartSeries = { key: string; label: string; index: number; total: number; color?: string };
 export type ChartData = {
   buckets: string[];
   granularity: "hour" | "day";
@@ -191,7 +194,7 @@ export async function getOverview(
   };
 
   const byProvider = new Map<string, Agg>();
-  const byModel = new Map<string, Agg & { provider: string; model: string }>();
+  const byModel = new Map<string, Agg & { model: string; providers: Map<string, number> }>();
   const byMachine = new Map<string, Agg>();
   const byAccount = new Map<string, Agg & { acc: AccountRow | undefined; provider: string; accountKey: string }>();
   const byProject = new Map<string, Agg>();
@@ -237,8 +240,10 @@ export async function getOverview(
         continue;
       }
       const model = r.model ?? "";
-      const mk = `${provider}\u0000${model}`;
-      bump(byModel.get(mk) ?? byModel.set(mk, { ...agg(), provider, model }).get(mk)!);
+      const m = byModel.get(model) ?? byModel.set(model, { ...agg(), model, providers: new Map() }).get(model)!;
+      bump(m);
+      // Tool share uses value, falling back to tokens for unpriced rows.
+      m.providers.set(provider, (m.providers.get(provider) ?? 0) + (cost > 0 ? cost : tokens));
     } else if (r.kind === "d") {
       const id = r.device_id ?? "";
       bump(byMachine.get(id) ?? byMachine.set(id, agg()).get(id)!);
@@ -303,6 +308,7 @@ export async function getOverview(
     label: providerName(p),
     index: seriesIdx.get(p)!,
     total: 0,
+    color: modelFamilyColor(p) ?? undefined,
   }));
   const values = period.buckets.map((b) =>
     series.map((s) => {
@@ -365,19 +371,29 @@ export async function getOverview(
         tokens: a.tokens,
         requests: a.requests,
         seriesIndex: seriesIdx.get(p),
+        color: modelFamilyColor(p) ?? undefined,
+        sub: p === "opencode" ? "harness" : p === "opencodego" ? "provider" : undefined,
       })),
     ),
     byModel: finish(
-      [...byModel.values()].map((m) => ({
-        key: `${m.provider}:${m.model}`,
-        label: m.model || "(unknown model)",
-        sub: providerName(m.provider),
-        apiUsd: m.apiUsd,
-        realUsd: null,
-        tokens: m.tokens,
-        requests: m.requests,
-        seriesIndex: seriesIdx.get(m.provider),
-      })),
+      [...byModel.values()].map((m) => {
+        const tools = [...m.providers.entries()].sort((a, b) => b[1] - a[1]);
+        const sub =
+          tools.length <= 1
+            ? providerName(tools[0]?.[0] ?? "")
+            : `${tools.slice(0, 2).map(([p]) => providerName(p)).join(", ")}${tools.length > 2 ? ` +${tools.length - 2}` : ""}`;
+        return {
+          key: m.model,
+          label: m.model || "(unknown model)",
+          sub,
+          apiUsd: m.apiUsd,
+          realUsd: null,
+          tokens: m.tokens,
+          requests: m.requests,
+          seriesIndex: seriesIdx.get(tools[0]?.[0] ?? ""),
+          color: modelFamilyColor(m.model) ?? undefined,
+        };
+      }),
       otherRow(otherModels, "models"),
     ),
     byMachine: finish(
@@ -404,6 +420,7 @@ export async function getOverview(
         tokens: a.tokens,
         requests: a.requests,
         seriesIndex: seriesIdx.get(a.provider),
+        color: modelFamilyColor(a.provider) ?? undefined,
       })),
     ),
     byProject: finish(

@@ -18,11 +18,11 @@ const INTROS: Record<string, string> = {
   hermes:
     "Tally reads every Hermes Agent home and profile's session store (read-only, numbers only) and shows API calls, tokens and the estimated or actual cost Hermes recorded per model and billing route — main loop, subagents, cron and gateway runs included.",
   opencode:
-    "Tally reads the OpenCode database for per-step token usage and cost by model and project. Optionally it also reads your OpenCode Console limits and Zen balance.",
+    "OpenCode is the harness/CLI. Tally reads its local database for per-step token usage and cost by model and project. OpenCode Go is the separate provider subscription and is tracked under OpenCode Go.",
   uraioncode:
     "Tally reads UraionCode's local usage ledger (read-only, numbers only) for the CLI, `uraioncode serve` and the desktop app, and shows tokens and cost per model, project and billing route: ChatGPT subscription, Claude subscription, local models and pay-per-token APIs. Turns UraionCode hands to your own Claude Code are counted once, under Claude Code.",
   opencodego:
-    "Tally reads OpenCode Go usage from the OpenCode database and reports your Go session (5-hour), weekly and monthly limits using the credential the OpenCode CLI already stores.",
+    "OpenCode Go is the provider subscription, not the OpenCode harness. Tally reads its usage from the OpenCode database and reports your Go session (5-hour), weekly and monthly limits using the credential the OpenCode CLI already stores.",
   windsurf:
     "Tally reports your Windsurf daily and weekly quota usage and plan from the cache Windsurf keeps locally, or live from your Windsurf account with a pasted session bundle.",
   openrouter:

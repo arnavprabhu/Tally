@@ -2,9 +2,8 @@ import type { Metadata } from "next";
 import { pageUser } from "@/lib/data/auth";
 import { getSettings } from "@/lib/data/common";
 import { addDays, localDay } from "@/lib/data/period";
-import { SignOutButton } from "@/components/sign-out-button";
 import { PageHeader, Panel } from "@/components/dashboard/ui";
-import { DeleteAccountForm, SettingsForm } from "./settings-form";
+import { SettingsForm } from "./settings-form";
 
 export const metadata: Metadata = { title: "Settings" };
 
@@ -57,30 +56,14 @@ export default async function SettingsPage() {
             <p className="text-xs text-muted mt-3">Hourly usage rows with provider, account, model, project and machine labels.</p>
           </Panel>
 
-          <Panel title="Session">
-            <div className="flex items-center justify-between gap-3 flex-wrap">
-              <div>
-                <p className="font-bold">{user.name || user.email}</p>
-                <p className="font-mono text-xs text-muted">
-                  {user.email} · plan {user.plan}
-                </p>
-              </div>
-              <SignOutButton />
+          <Panel title="Owner">
+            <div>
+              <p className="font-bold">{user.name || user.email}</p>
+              <p className="font-mono text-xs text-muted">
+                {user.email} · single-user mode · no sign-in
+              </p>
             </div>
           </Panel>
-
-          <section className="border-2 border-fg">
-            <div className="panel-head hatch">
-              <h2 className="label inv px-1.5 py-0.5">Danger zone</h2>
-            </div>
-            <div className="p-4 bg-bg grid gap-3">
-              <p className="text-sm">
-                Permanently deletes your account, every machine token, all usage history, limits, alert rules and push
-                subscriptions. Agents on your machines stop syncing immediately. This cannot be undone.
-              </p>
-              <DeleteAccountForm email={user.email} />
-            </div>
-          </section>
         </div>
       </div>
     </>

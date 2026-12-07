@@ -4,7 +4,7 @@
 # hashes the binaries and signs the manifest with the maintainer's offline key,
 # writing agent/release/release.txt{,.sig}. The server rebuilds the same source and
 # only publishes the manifest when its binaries match it byte for byte, so the
-# signing key never has to exist on Vercel/GitHub.
+# signing key never has to exist on a build host or in CI.
 #
 #   scripts/sign-release.sh              # sign the staged agent source (pre-commit hook)
 #   scripts/sign-release.sh --worktree   # sign the working tree instead

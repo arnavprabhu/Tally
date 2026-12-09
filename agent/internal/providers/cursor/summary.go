@@ -10,26 +10,30 @@ import (
 
 // UsageSummary mirrors GET /api/usage-summary (cents for money fields).
 type UsageSummary struct {
-	BillingCycleStart string `json:"billingCycleStart"`
-	BillingCycleEnd   string `json:"billingCycleEnd"`
-	MembershipType    string `json:"membershipType"`
-	LimitType         string `json:"limitType"`
-	IsUnlimited       bool   `json:"isUnlimited"`
-	IndividualUsage   *struct {
-		Plan *struct {
-			Used             *float64 `json:"used"`
-			Limit            *float64 `json:"limit"`
-			AutoPercentUsed  *float64 `json:"autoPercentUsed"`
-			APIPercentUsed   *float64 `json:"apiPercentUsed"`
-			TotalPercentUsed *float64 `json:"totalPercentUsed"`
-		} `json:"plan"`
-		OnDemand *centsUsage `json:"onDemand"`
-		Overall  *centsUsage `json:"overall"`
-	} `json:"individualUsage"`
-	TeamUsage *struct {
+	BillingCycleStart string           `json:"billingCycleStart"`
+	BillingCycleEnd   string           `json:"billingCycleEnd"`
+	MembershipType    string           `json:"membershipType"`
+	LimitType         string           `json:"limitType"`
+	IsUnlimited       bool             `json:"isUnlimited"`
+	IndividualUsage   *individualUsage `json:"individualUsage"`
+	TeamUsage         *struct {
 		OnDemand *centsUsage `json:"onDemand"`
 		Pooled   *centsUsage `json:"pooled"`
 	} `json:"teamUsage"`
+}
+
+type individualUsage struct {
+	Plan     *planUsage  `json:"plan"`
+	OnDemand *centsUsage `json:"onDemand"`
+	Overall  *centsUsage `json:"overall"`
+}
+
+type planUsage struct {
+	Used             *float64 `json:"used"`
+	Limit            *float64 `json:"limit"`
+	AutoPercentUsed  *float64 `json:"autoPercentUsed"`
+	APIPercentUsed   *float64 `json:"apiPercentUsed"`
+	TotalPercentUsed *float64 `json:"totalPercentUsed"`
 }
 
 type centsUsage struct {

@@ -10,6 +10,7 @@ package cursor
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/url"
 	"os"
@@ -32,12 +33,14 @@ func init() {
 	core.Register(&idekit.Provider{
 		Meta: core.Info{
 			ID:          id,
-			Name:        "Cursor",
+			Name:        "Grok Build (Cursor)",
 			Kinds:       []core.Kind{core.KindLocalAuth, core.KindAPIKey},
 			EnvKeys:     []string{"CURSOR_COOKIE", "CURSOR_API_KEY"},
 			DefaultOn:   true,
-			Description: "Cursor plan usage (included/auto/API %, on-demand $) and per-model token usage",
-			Docs:        "Reads Cursor.app's session from state.vscdb (or cursor-agent login); or `tally keys set cursor` with a Cursor API key (CURSOR_API_KEY, as T3 Code uses) or a cursor.com Cookie header",
+			Description: "Grok Build (formerly Cursor) plan usage (included/auto/API %, on-demand $) and per-model token usage, for every signed-in account",
+			// 1: also reads every T3 Code Grok Build account (via api2.cursor.sh).
+			Rescan: 1,
+			Docs:   "Reads Cursor.app's session from state.vscdb, the cursor-agent login and each T3 Code Grok Build instance's API key (option t3=off to skip); or `tally keys set cursor` with a Cursor API key (CURSOR_API_KEY) or a cursor.com Cookie header",
 		},
 		DetectFn:  detect,
 		CollectFn: collect,
@@ -53,12 +56,13 @@ func agentAuthPath(env *core.Env) string {
 }
 
 func detect(env *core.Env) bool {
-	return idekit.HasKey(env) || idekit.AnyExists(dbPath(env), agentAuthPath(env))
+	return idekit.HasKey(env) || idekit.AnyExists(dbPath(env), agentAuthPath(env)) || hasT3Credentials(env)
 }
 
 // session is a resolved cursor.com credential.
 type session struct {
-	cookie     string
+	cookie     string // cursor.com session cookie (app / cursor-agent / manual cookie)
+	bearer     string // or: an access token for api2.cursor.sh (from a Cursor API key)
 	email      string // from local cache / JWT, may be ""
 	subject    string // JWT sub, may be ""
 	membership string // cached stripe membership type, may be ""
@@ -122,9 +126,11 @@ func resolveSessions(ctx context.Context, env *core.Env) ([]session, error) {
 		tok := idekit.BearerToken(raw)
 		if _, err := idekit.JWTClaims(tok); err != nil {
 			// Not a JWT: a Cursor API key.
-			if tok, err = exchangeAPIKey(ctx, env, tok); err != nil {
+			s, err := apiKeySession(ctx, env, tok, "manual")
+			if err != nil {
 				return nil, fmt.Errorf("exchanging the Cursor API key: %w", err)
 			}
+			return []session{s}, nil
 		}
 		if c, sub, email := cookieFromToken(tok, now); c != "" {
 			return []session{{cookie: c, subject: sub, email: email, source: "manual"}}, nil
@@ -151,6 +157,7 @@ func resolveSessions(ctx context.Context, env *core.Env) ([]session, error) {
 			}
 		}
 	}
+	out = append(out, t3Sessions(ctx, env)...)
 	return out, nil
 }
 
@@ -178,38 +185,79 @@ func collect(ctx context.Context, env *core.Env) (*core.Result, error) {
 	if len(sessions) == 0 {
 		return nil, idekit.Errf(id, "no usable Cursor session (sign in to Cursor.app, run `cursor-agent login`, or `tally keys set cursor`): %v", idekit.ErrNoCredential)
 	}
-	var lastErr error
+	// Every account is reported. Sessions for an account already collected (the app and
+	// cursor-agent are often the same login) are skipped; a rejected one falls through
+	// to the next session.
+	out := &core.Result{}
+	done := map[string]bool{}
+	var errs []error
+	var lastAuthErr error
+	collected := 0
 	for _, s := range sessions {
+		if s.subject != "" && done[s.subject] {
+			continue
+		}
 		res, err := collectWith(ctx, env, s)
-		if err == nil {
-			return res, nil
+		if err != nil && idekit.IsUnauthorized(err) {
+			lastAuthErr = err
+			idekit.Logf(env, "cursor: %s session rejected, trying next", s.source)
+			continue
 		}
-		lastErr = err
-		if !idekit.IsUnauthorized(err) {
-			return res, err
+		if err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", s.source, err))
 		}
-		idekit.Logf(env, "cursor: %s session rejected, trying next", s.source)
+		if res == nil {
+			continue
+		}
+		collected++
+		if s.subject != "" {
+			done[s.subject] = true
+		}
+		out.Accounts = append(out.Accounts, res.Accounts...)
+		out.Limits = append(out.Limits, res.Limits...)
+		out.Events = append(out.Events, res.Events...)
+		out.Replace = out.Replace || res.Replace
 	}
-	return nil, idekit.Errf(id, "%v", lastErr)
+	if collected == 0 {
+		if len(errs) == 0 && lastAuthErr != nil {
+			errs = append(errs, lastAuthErr)
+		}
+		return nil, idekit.Errf(id, "%v", errors.Join(errs...))
+	}
+	if len(errs) > 0 {
+		return out, idekit.Errf(id, "%v", errors.Join(errs...))
+	}
+	return out, nil
 }
 
 func collectWith(ctx context.Context, env *core.Env, s session) (*core.Result, error) {
 	var summary UsageSummary
-	if err := get(ctx, env, s.cookie, "/api/usage-summary", &summary); err != nil {
-		return nil, err
-	}
 	var me struct {
 		Email string `json:"email"`
 		Sub   string `json:"sub"`
 		Name  string `json:"name"`
 	}
-	_ = get(ctx, env, s.cookie, "/api/auth/me", &me)
+	if s.bearer != "" {
+		var p periodUsage
+		if err := rpc(ctx, env, s.bearer, "GetCurrentPeriodUsage", &p); err != nil {
+			return nil, err
+		}
+		summary = p.summary()
+		_ = rpc(ctx, env, s.bearer, "GetMe", &me)
+	} else {
+		if err := get(ctx, env, s.cookie, "/api/usage-summary", &summary); err != nil {
+			return nil, err
+		}
+		_ = get(ctx, env, s.cookie, "/api/auth/me", &me)
+	}
 	email := firstNonEmpty(me.Email, s.email)
 	sub := firstNonEmpty(me.Sub, s.subject)
 
 	var unified *UnifiedUsage
 	var legacy *LegacyUsage
-	if summary.unified() {
+	if s.bearer != "" {
+		// api2 reports the plan percentages only (no legacy / unified detail).
+	} else if summary.unified() {
 		var u UnifiedUsage
 		if get(ctx, env, s.cookie, "/api/dashboard/v2/usage-status?scope=user", &u) == nil {
 			unified = &u
@@ -236,7 +284,7 @@ func collectWith(ctx context.Context, env *core.Env, s session) (*core.Result, e
 	res := b.Result()
 
 	if !strings.EqualFold(idekit.Opt(env, "events"), "off") {
-		events, err := fetchEvents(ctx, env, s.cookie, b.AccountKey)
+		events, err := fetchEvents(ctx, env, s, b.AccountKey)
 		if err != nil {
 			idekit.Logf(env, "cursor: usage events unavailable: %v", err)
 		} else if len(events) > 0 {

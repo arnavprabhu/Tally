@@ -100,7 +100,7 @@ export function fmtDate(date: Date | string | null | undefined, tz: string): str
 const PROVIDER_NAMES: Record<string, string> = {
   claude: "Claude",
   codex: "Codex",
-  cursor: "Cursor",
+  cursor: "Grok Build",
   gemini: "Gemini",
   openrouter: "OpenRouter",
   openai: "OpenAI",

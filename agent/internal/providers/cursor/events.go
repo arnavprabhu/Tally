@@ -116,7 +116,7 @@ var (
 	lastFetched = map[string]time.Time{}
 )
 
-func fetchEvents(ctx context.Context, env *core.Env, cookie, acct string) ([]core.UsageEvent, error) {
+func fetchEvents(ctx context.Context, env *core.Env, s session, acct string) ([]core.UsageEvent, error) {
 	now := idekit.Now(env)
 	since := now.Add(-maxEventsWindow)
 	if !env.Since.IsZero() && env.Since.After(since) {
@@ -135,16 +135,21 @@ func fetchEvents(ctx context.Context, env *core.Env, cookie, acct string) ([]cor
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		resp, err := idekit.DoOK(ctx, env, idekit.Request{
+		body := map[string]any{
+			"page": page, "pageSize": eventsPageSize,
+			"startDate": strconv.FormatInt(since.UnixMilli(), 10),
+			"endDate":   strconv.FormatInt(now.UnixMilli(), 10),
+		}
+		req := idekit.Request{
 			Method: "POST",
 			URL:    baseURL + "/api/dashboard/get-filtered-usage-events",
-			Header: map[string]string{"Cookie": cookie, "Origin": baseURL, "Accept": "application/json"},
-			Body: map[string]any{
-				"page": page, "pageSize": eventsPageSize,
-				"startDate": strconv.FormatInt(since.UnixMilli(), 10),
-				"endDate":   strconv.FormatInt(now.UnixMilli(), 10),
-			},
-		})
+			Header: map[string]string{"Cookie": s.cookie, "Origin": baseURL, "Accept": "application/json"},
+			Body:   body,
+		}
+		if s.bearer != "" {
+			req = rpcRequest(s.bearer, "GetFilteredUsageEvents", body)
+		}
+		resp, err := idekit.DoOK(ctx, env, req)
 		if err != nil {
 			return nil, err
 		}

@@ -116,13 +116,47 @@ func TestExpiredTokenAndManualCookie(t *testing.T) {
 	home := t.TempDir()
 	writeStateDB(t, home, idekit.FakeJWT(map[string]any{"sub": "auth0|u1", "exp": 1000}))
 	env := idekit.TestEnv(home, nil, "")
-	if len(resolveSessions(env)) != 0 {
+	if s, _ := resolveSessions(context.Background(), env); len(s) != 0 {
 		t.Fatal("expired token must not be used")
 	}
 	env = idekit.TestEnv(home, nil, "Cookie: WorkosCursorSessionToken=abc")
-	s := resolveSessions(env)
-	if len(s) != 1 || s[0].cookie != "WorkosCursorSessionToken=abc" {
-		t.Fatalf("%+v", s)
+	s, err := resolveSessions(context.Background(), env)
+	if err != nil || len(s) != 1 || s[0].cookie != "WorkosCursorSessionToken=abc" {
+		t.Fatalf("%+v %v", s, err)
+	}
+}
+
+// A Cursor API key (what T3 Code and cursor-agent take as CURSOR_API_KEY) is exchanged
+// for an access token, which then works like the app's session.
+func TestManualAPIKeyIsExchanged(t *testing.T) {
+	tok := idekit.FakeJWT(map[string]any{"sub": "auth0|user_42", "email": "me@x.com", "exp": 4102444800})
+	var gotAuth string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != "POST" || r.URL.Path != "/auth/exchange_user_api_key" {
+			w.WriteHeader(404)
+			return
+		}
+		gotAuth = r.Header.Get("Authorization")
+		if gotAuth != "Bearer key_abc123" {
+			w.WriteHeader(401)
+			return
+		}
+		io.WriteString(w, `{"accessToken":"`+tok+`"}`)
+	}))
+	defer srv.Close()
+	orig := apiBase
+	defer func() { apiBase = orig }()
+	apiBase = srv.URL
+
+	env := idekit.TestEnv(t.TempDir(), srv.Client(), "key_abc123")
+	s, err := resolveSessions(context.Background(), env)
+	if err != nil || len(s) != 1 || s[0].cookie != "WorkosCursorSessionToken=user_42%3A%3A"+tok || s[0].email != "me@x.com" {
+		t.Fatalf("%+v %v (auth %q)", s, err, gotAuth)
+	}
+
+	env = idekit.TestEnv(t.TempDir(), srv.Client(), "key_wrong")
+	if s, err := resolveSessions(context.Background(), env); err == nil || len(s) != 0 {
+		t.Fatalf("a rejected API key must be an error, got %+v", s)
 	}
 }
 

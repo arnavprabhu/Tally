@@ -1,13 +1,16 @@
 // Package cursor reports Cursor plan usage (cursor.com usage-summary) and per-model
 // token usage (dashboard usage events) using the Cursor.app session that is already
 // stored on disk (state.vscdb `cursorAuth/accessToken`), the cursor-agent CLI login
-// (~/.config/cursor/auth.json), or a cookie the user pastes via `tally keys set cursor`.
+// (~/.config/cursor/auth.json), or a cookie, access token or Cursor API key the user
+// gives `tally keys set cursor`. An API key (the CURSOR_API_KEY that cursor-agent and
+// T3 Code sign in with) is exchanged for an access token on every sync.
 // Port of CodexBar Providers/Cursor. Tokens are never refreshed or written.
 package cursor
 
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -20,7 +23,10 @@ import (
 
 const id = "cursor"
 
-var baseURL = "https://cursor.com"
+var (
+	baseURL = "https://cursor.com"
+	apiBase = "https://api2.cursor.sh"
+)
 
 func init() {
 	core.Register(&idekit.Provider{
@@ -28,10 +34,10 @@ func init() {
 			ID:          id,
 			Name:        "Cursor",
 			Kinds:       []core.Kind{core.KindLocalAuth, core.KindAPIKey},
-			EnvKeys:     []string{"CURSOR_COOKIE"},
+			EnvKeys:     []string{"CURSOR_COOKIE", "CURSOR_API_KEY"},
 			DefaultOn:   true,
 			Description: "Cursor plan usage (included/auto/API %, on-demand $) and per-model token usage",
-			Docs:        "Reads Cursor.app's session from state.vscdb (or cursor-agent login); or `tally keys set cursor` with a cursor.com Cookie header",
+			Docs:        "Reads Cursor.app's session from state.vscdb (or cursor-agent login); or `tally keys set cursor` with a Cursor API key (CURSOR_API_KEY, as T3 Code uses) or a cursor.com Cookie header",
 		},
 		DetectFn:  detect,
 		CollectFn: collect,
@@ -84,16 +90,46 @@ func cookieFromToken(tok string, now time.Time) (cookie, sub, email string) {
 	return "WorkosCursorSessionToken=" + userID + "%3A%3A" + tok, sub, email
 }
 
-func resolveSessions(env *core.Env) []session {
+// exchangeAPIKey trades a Cursor user API key for an access token, as cursor-agent and
+// T3 Code do (POST api2.cursor.sh/auth/exchange_user_api_key with the key as bearer).
+func exchangeAPIKey(ctx context.Context, env *core.Env, key string) (string, error) {
+	var out struct {
+		AccessToken string `json:"accessToken"`
+	}
+	if err := idekit.JSON(ctx, env, idekit.Request{
+		Method: "POST",
+		URL:    apiBase + "/auth/exchange_user_api_key",
+		Header: map[string]string{"Authorization": "Bearer " + key},
+		Body:   map[string]any{},
+	}, &out); err != nil {
+		return "", err
+	}
+	if out.AccessToken == "" {
+		return "", fmt.Errorf("API key exchange returned no access token")
+	}
+	return out.AccessToken, nil
+}
+
+// resolveSessions lists the usable credentials, best first. A manual credential is
+// authoritative: when it is set, nothing else is tried; err says why it is unusable.
+func resolveSessions(ctx context.Context, env *core.Env) ([]session, error) {
 	now := idekit.Now(env)
 	var out []session
 	if raw := idekit.Key(env); raw != "" {
 		if idekit.LooksLikeCookie(raw) {
-			out = append(out, session{cookie: idekit.CookieHeader(raw, "WorkosCursorSessionToken"), source: "manual"})
-		} else if c, sub, email := cookieFromToken(idekit.BearerToken(raw), now); c != "" {
-			out = append(out, session{cookie: c, subject: sub, email: email, source: "manual"})
+			return []session{{cookie: idekit.CookieHeader(raw, "WorkosCursorSessionToken"), source: "manual"}}, nil
 		}
-		return out // a manual credential is authoritative
+		tok := idekit.BearerToken(raw)
+		if _, err := idekit.JWTClaims(tok); err != nil {
+			// Not a JWT: a Cursor API key.
+			if tok, err = exchangeAPIKey(ctx, env, tok); err != nil {
+				return nil, fmt.Errorf("exchanging the Cursor API key: %w", err)
+			}
+		}
+		if c, sub, email := cookieFromToken(tok, now); c != "" {
+			return []session{{cookie: c, subject: sub, email: email, source: "manual"}}, nil
+		}
+		return nil, fmt.Errorf("the configured credential is expired or not a Cursor token")
 	}
 	if vals, err := idekit.ReadItemTable(dbPath(env),
 		"cursorAuth/accessToken", "cursorAuth/cachedEmail", "cursorAuth/stripeMembershipType"); err == nil {
@@ -115,7 +151,7 @@ func resolveSessions(env *core.Env) []session {
 			}
 		}
 	}
-	return out
+	return out, nil
 }
 
 func get(ctx context.Context, env *core.Env, cookie, path string, out any) error {
@@ -135,7 +171,10 @@ func post(ctx context.Context, env *core.Env, cookie, path string, body any, out
 }
 
 func collect(ctx context.Context, env *core.Env) (*core.Result, error) {
-	sessions := resolveSessions(env)
+	sessions, err := resolveSessions(ctx, env)
+	if err != nil {
+		return nil, idekit.Errf(id, "%v", err)
+	}
 	if len(sessions) == 0 {
 		return nil, idekit.Errf(id, "no usable Cursor session (sign in to Cursor.app, run `cursor-agent login`, or `tally keys set cursor`): %v", idekit.ErrNoCredential)
 	}

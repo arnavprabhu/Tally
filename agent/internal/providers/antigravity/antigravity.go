@@ -77,13 +77,21 @@ func init() {
 			Kinds:       []core.Kind{core.KindLocalLogs, core.KindLocalAuth},
 			DefaultOn:   true,
 			Description: "Antigravity token usage from conversation DBs + model quota groups",
-			Docs:        "Reads ~/.gemini/antigravity*/conversations/*.db for token usage; quota from the local Antigravity language server or `agy -p /usage` (`AGY_CLI_PATH` overrides)",
+			Docs:        "Reads antigravity*/conversations/*.db under ~/.gemini and T3 Code's ~/.t3/userdata/providers/antigravity/* for token usage; quota from the local Antigravity language server or `agy -p /usage` (`AGY_CLI_PATH` overrides)",
+			// 1: also reads antigravity-acp/ and T3 Code's private gemini dirs.
+			Rescan: 1,
 		},
 		DetectFn: func(env *core.Env) bool {
 			h := idekit.Home(env)
-			return idekit.AnyExists("/Applications/Antigravity.app", filepath.Join(h, "Applications", "Antigravity.app"),
-				filepath.Join(h, ".gemini", "antigravity"), filepath.Join(h, ".gemini", "antigravity-cli")) ||
-				findCLI(env) != ""
+			if idekit.AnyExists("/Applications/Antigravity.app", filepath.Join(h, "Applications", "Antigravity.app")) || findCLI(env) != "" {
+				return true
+			}
+			for _, root := range conversationDBRoots(h) {
+				if idekit.Exists(root) {
+					return true
+				}
+			}
+			return false
 		},
 		CollectFn: collect,
 	})

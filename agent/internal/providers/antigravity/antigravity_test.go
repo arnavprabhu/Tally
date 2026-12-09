@@ -329,3 +329,58 @@ func TestCollectLogsFromConversationDB(t *testing.T) {
 		t.Fatalf("unexpected second event: %+v", e1)
 	}
 }
+
+// writeConversationDB writes a minimal conversation DB with one usage turn.
+func writeConversationDB(t *testing.T, path, respID string, ts int64) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec("CREATE TABLE gen_metadata (idx INTEGER PRIMARY KEY, data BLOB)"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec("INSERT INTO gen_metadata (idx, data) VALUES (0, ?)",
+		protoGenTurn("gemini-3.8-flash", "", "step-1", "", respID, 100, 0, 0, 10, ts)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// `agy acp` keeps its conversations in antigravity-acp/, and T3 Code runs it with a
+// private --gemini-dir under ~/.t3: both must be read, and detected on their own.
+func TestCollectLogsFromACPAndT3GeminiDirs(t *testing.T) {
+	home := t.TempDir()
+	ts := int64(1794690442)
+	t3 := filepath.Join(home, ".t3", "userdata", "providers", "antigravity", "ac0a3dfd")
+	writeConversationDB(t, filepath.Join(t3, "antigravity-acp", "conversations", "t3-acp.db"), "resp-t3", ts)
+	env := idekit.TestEnv(home, nil, "")
+
+	origFind := findCLI
+	defer func() { findCLI = origFind }()
+	findCLI = func(*core.Env) string { return "" }
+	p, _ := core.Get(id)
+	if !p.Detect(env) {
+		t.Fatal("a T3 Code gemini dir alone must detect Antigravity")
+	}
+
+	writeConversationDB(t, filepath.Join(home, ".gemini", "antigravity-acp", "conversations", "acp.db"), "resp-acp", ts+1)
+	writeConversationDB(t, filepath.Join(home, ".gemini", "antigravity-cli", "conversations", "cli.db"), "resp-cli", ts+2)
+	writeConversationDB(t, filepath.Join(t3, "antigravity-cli", "conversations", "t3-cli.db"), "resp-t3cli", ts+3)
+
+	got := map[string]bool{}
+	for _, ev := range collectLogs(context.Background(), env) {
+		got[ev.DedupeKey] = true
+	}
+	for _, k := range []string{"t3-acp:resp-t3", "acp:resp-acp", "cli:resp-cli", "t3-cli:resp-t3cli"} {
+		if !got[k] {
+			t.Errorf("missing %s; got %v", k, got)
+		}
+	}
+	if len(got) != 4 {
+		t.Errorf("want 4 events, got %v", got)
+	}
+}

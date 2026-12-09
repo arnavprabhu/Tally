@@ -16,9 +16,8 @@ import (
 	"github.com/arnavprabhu/tally/agent/internal/providers/idekit"
 )
 
-// collectLogs reads Antigravity Desktop and `agy` CLI conversation SQLite DBs
-// (~/.gemini/antigravity-cli/conversations/*.db, ~/.gemini/antigravity/conversations/*.db,
-// ~/.gemini/antigravity/*.db) and extracts per-turn token usage events.
+// collectLogs reads Antigravity conversation SQLite DBs and extracts per-turn token
+// usage events. See conversationDBRoots for where they live.
 func collectLogs(ctx context.Context, env *core.Env) []core.UsageEvent {
 	home := idekit.Home(env)
 	if home == "" {
@@ -65,11 +64,32 @@ func collectLogs(ctx context.Context, env *core.Env) []core.UsageEvent {
 	return out
 }
 
+// geminiDirs are the directories agy / the Antigravity language server keep their
+// app-data dirs in: ~/.gemini, plus each private --gemini-dir that T3 Code gives the
+// `agy acp` it runs (~/.t3/userdata/providers/antigravity/<hash>).
+func geminiDirs(home string) []string {
+	dirs := []string{filepath.Join(home, ".gemini")}
+	t3, _ := filepath.Glob(filepath.Join(home, ".t3", "userdata", "providers", "antigravity", "*"))
+	sort.Strings(t3)
+	return append(dirs, t3...)
+}
+
+// conversationDBRoots lists the directories holding conversation DBs. In every gemini
+// dir each app-data dir keeps its own conversations/: antigravity (desktop app / IDE),
+// antigravity-cli (`agy`), antigravity-acp (`agy acp`, used by editors such as T3 Code
+// and Zed), so any antigravity* app-data dir is read. Older desktop builds also kept
+// DBs directly in antigravity/.
 func conversationDBRoots(home string) []string {
-	candidates := []string{
-		filepath.Join(home, ".gemini", "antigravity-cli", "conversations"),
-		filepath.Join(home, ".gemini", "antigravity", "conversations"),
-		filepath.Join(home, ".gemini", "antigravity"),
+	var candidates []string
+	for _, g := range geminiDirs(home) {
+		candidates = append(candidates,
+			filepath.Join(g, "antigravity-cli", "conversations"),
+			filepath.Join(g, "antigravity", "conversations"),
+			filepath.Join(g, "antigravity"),
+		)
+		more, _ := filepath.Glob(filepath.Join(g, "antigravity*", "conversations"))
+		sort.Strings(more)
+		candidates = append(candidates, more...)
 	}
 	seen := map[string]bool{}
 	var roots []string

@@ -43,6 +43,11 @@ type Info struct {
 	DefaultOn   bool     // enabled by default when detected (local providers: true; API-key: true once a key exists)
 	Description string   // one line shown in `tally providers`
 	Docs        string   // one line: where data comes from / how to set up
+	// Rescan is bumped when Collect starts reading data it used to miss (a new log
+	// location, say). An installed agent that last ran the provider at a lower Rescan
+	// re-reads the whole first-run lookback window once, so that data is backfilled
+	// instead of only showing up from the next sync on.
+	Rescan int
 }
 
 // Provider is implemented by every integration.

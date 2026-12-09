@@ -32,7 +32,9 @@ type fakeProv struct {
 }
 
 func (f *fakeProv) Info() core.Info {
-	return core.Info{ID: f.id, Name: f.id, Kinds: f.kinds, EnvKeys: f.envKeys, DefaultOn: f.on}
+	mu.Lock()
+	defer mu.Unlock()
+	return core.Info{ID: f.id, Name: f.id, Kinds: f.kinds, EnvKeys: f.envKeys, DefaultOn: f.on, Rescan: fakeRescan}
 }
 func (f *fakeProv) Detect(e *core.Env) bool { return f.detect(e) }
 func (f *fakeProv) Collect(ctx context.Context, e *core.Env) (*core.Result, error) {
@@ -40,13 +42,14 @@ func (f *fakeProv) Collect(ctx context.Context, e *core.Env) (*core.Result, erro
 }
 
 var (
-	fakeNow   = time.Date(2026, 10, 26, 16, 30, 0, 0, time.UTC)
-	logDir    string
-	parses    int
-	sawKey    string
-	sawSince  time.Time
-	apiTotals int64 = 100
-	mu        sync.Mutex
+	fakeNow    = time.Date(2026, 10, 26, 16, 30, 0, 0, time.UTC)
+	logDir     string
+	parses     int
+	sawKey     string
+	sawSince   time.Time
+	fakeRescan int
+	apiTotals  int64 = 100
+	mu         sync.Mutex
 )
 
 func init() {
@@ -274,6 +277,27 @@ func TestSyncEndToEnd(t *testing.T) {
 	// Re-run since moves forward (last success - overlap).
 	if !sawSince.Equal(fakeNow.Add(-RerunOverlap)) {
 		t.Fatalf("rerun since = %v", sawSince)
+	}
+
+	// A provider that starts reading data it used to miss (Info.Rescan bumped) re-reads
+	// the whole first-run window once, then goes back to incremental runs.
+	mu.Lock()
+	fakeRescan = 1
+	mu.Unlock()
+	if _, err = rt.Sync(context.Background(), SyncOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if !sawSince.Equal(fakeNow.Add(-FirstLookback)) {
+		t.Fatalf("rescan since = %v", sawSince)
+	}
+	if n := len(is.last(t)["usage"].([]any)); n != 0 {
+		t.Fatalf("rescan of unchanged data uploaded %d rows", n)
+	}
+	if _, err = rt.Sync(context.Background(), SyncOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if !sawSince.Equal(fakeNow.Add(-RerunOverlap)) {
+		t.Fatalf("after rescan since = %v", sawSince)
 	}
 
 	// Vendor total changes (Replace) → exactly that row re-sent with the new absolute value.

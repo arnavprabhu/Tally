@@ -170,6 +170,8 @@ type ProviderState struct {
 	LastSuccess time.Time `json:"last_success,omitempty"`
 	LastError   string    `json:"last_error,omitempty"`
 	LastRun     time.Time `json:"last_run,omitempty"`
+	// Rescan is the provider's core.Info.Rescan as of LastSuccess.
+	Rescan int `json:"rescan,omitempty"`
 }
 
 const providersFile = "providers.json"

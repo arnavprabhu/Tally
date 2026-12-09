@@ -216,6 +216,7 @@ type ProviderRun struct {
 	Err      error
 	Duration time.Duration
 	Since    time.Time
+	Rescan   int // the provider's core.Info.Rescan
 }
 
 // SelectOptions controls which providers run.
@@ -248,7 +249,7 @@ func (r *Runtime) CollectAll(ctx context.Context, sel SelectOptions, provStates 
 			continue
 		}
 		since := floor
-		if ps := provStates[info.ID]; ps != nil && !ps.LastSuccess.IsZero() {
+		if ps := provStates[info.ID]; ps != nil && !ps.LastSuccess.IsZero() && ps.Rescan >= info.Rescan {
 			if s := ps.LastSuccess.Add(-RerunOverlap); s.After(since) {
 				since = s
 			}
@@ -283,7 +284,8 @@ func (r *Runtime) CollectAll(ctx context.Context, sel SelectOptions, provStates 
 }
 
 func (r *Runtime) collectOne(parent context.Context, p core.Provider, env *core.Env, since time.Time) ProviderRun {
-	id := safeInfo(p).ID
+	info := safeInfo(p)
+	id := info.ID
 	start := time.Now()
 	ctx, cancel := context.WithTimeout(parent, CollectBudget)
 	defer cancel()
@@ -313,7 +315,7 @@ func (r *Runtime) collectOne(parent context.Context, p core.Provider, env *core.
 			out = res{nil, fmt.Errorf("timed out after %s", CollectBudget)}
 		}
 	}
-	return ProviderRun{ID: id, Result: out.r, Err: out.err, Duration: time.Since(start), Since: since}
+	return ProviderRun{ID: id, Result: out.r, Err: out.err, Duration: time.Since(start), Since: since, Rescan: info.Rescan}
 }
 
 // SyncOptions controls one sync.
@@ -408,6 +410,7 @@ func (r *Runtime) Sync(ctx context.Context, opt SyncOptions) (*SyncResult, error
 		}
 		if run.Err == nil && !opt.DryRun {
 			ps.LastSuccess = now.UTC()
+			ps.Rescan = run.Rescan
 		}
 		sum.Providers = append(sum.Providers, psum)
 	}

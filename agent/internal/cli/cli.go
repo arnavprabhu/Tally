@@ -9,12 +9,14 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 
 	"github.com/arnavprabhu/tally/agent/internal/cache"
 	"github.com/arnavprabhu/tally/agent/internal/config"
 	"github.com/arnavprabhu/tally/agent/internal/legal"
+	"github.com/arnavprabhu/tally/agent/internal/pricing"
 	"github.com/arnavprabhu/tally/agent/internal/runtime"
 	"github.com/arnavprabhu/tally/agent/internal/state"
 )
@@ -52,7 +54,8 @@ usage: tally <command> [flags]
   update                        re-run the installer
   licenses                      third-party software notices
 
-env: TALLY_SERVER, TALLY_TOKEN, TALLY_CONFIG_DIR, TALLY_STATE_DIR, XDG_CONFIG_HOME, XDG_STATE_HOME
+env: TALLY_SERVER, TALLY_TOKEN, TALLY_CONFIG_DIR, TALLY_STATE_DIR, XDG_CONFIG_HOME, XDG_STATE_HOME,
+     TALLY_AUTO_UPDATE=0, TALLY_LIVE_PRICING=0, TALLY_PRICING_URL
 `
 
 // Main runs the CLI and returns the exit code.
@@ -62,6 +65,9 @@ func Main(args []string, b Build) int {
 		return 0
 	}
 	cmd, rest := args[0], args[1:]
+	// Price with this machine's live table when a sync has saved one (else the table
+	// built into the binary). Read lazily, on the first lookup.
+	pricing.UseLiveFile(filepath.Join(config.StateDir(), pricing.LiveFile))
 	var err error
 	switch cmd {
 	case "help", "-h", "--help":
@@ -161,10 +167,19 @@ func newRuntime(b Build, cfg *config.Config, st *state.Store, interactive bool, 
 
 // newRuntimeWith uses the given cache (nil → no caching; fine for Detect-only use).
 func newRuntimeWith(b Build, cfg *config.Config, st *state.Store, fc *cache.Cache, interactive bool, logf func(string, ...any)) *runtime.Runtime {
-	return &runtime.Runtime{
+	rt := &runtime.Runtime{
 		Cfg: cfg, Store: st, Cache: fc, Version: b.Version,
 		Server: cfg.ServerURL(b.DefaultServer), Interactive: interactive, Logf: logf,
 	}
+	if cfg.LivePricingEnabled() && st != nil {
+		rt.Prices = livePrices(b, st)
+	}
+	return rt
+}
+
+// livePrices is the refresher behind live model prices (see pricing.Live).
+func livePrices(b Build, st *state.Store) *pricing.Live {
+	return &pricing.Live{Dir: st.Dir, Builder: b.Version, UserAgent: runtime.UserAgent(b.Version), URL: os.Getenv("TALLY_PRICING_URL")}
 }
 
 func homeDir() string {

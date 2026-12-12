@@ -3,10 +3,12 @@ package pricing
 import (
 	_ "embed"
 	"encoding/json"
+	"os"
 	"sort"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/arnavprabhu/tally/agent/internal/core"
@@ -23,7 +25,8 @@ type Price struct {
 	CacheWrite *float64 `json:"cache_write,omitempty"`
 }
 
-// Table is the on-disk/embedded format (also served at /api/pricing). Models and
+// Table is the on-disk/embedded format (also served at /api/pricing and kept per
+// machine as the live table). Models and
 // Aliases are the latest values; History holds what they were before each change.
 type Table struct {
 	Version   string            `json:"version"`
@@ -63,24 +66,98 @@ type lookupResult struct {
 	ok  bool
 }
 
-var (
-	loadOnce sync.Once
+// active is the table lookups go through, with what is derived from it.
+type active struct {
 	table    *Table
 	bareKeys []string    // keys without '/', longest first (for prefix fallback)
 	epochs   []time.Time // every distinct History Until, ascending
 	memo     sync.Map    // epoch+"\x00"+provider+"\x00"+model -> lookupResult
+}
+
+var (
+	activeMu sync.Mutex
+	cur      atomic.Pointer[active]
+	liveFile string // see UseLiveFile
 )
 
-func load() {
-	loadOnce.Do(func() {
-		t := &Table{}
-		if err := json.Unmarshal(embedded, t); err != nil || t.Models == nil {
-			t = &Table{Version: "invalid", Models: map[string]Price{}, Aliases: map[string]string{}}
-		}
-		table = t
-		bareKeys, epochs = index(t)
-	})
+// current returns the active table, loading it on first use: this machine's live table
+// when UseLiveFile named one that exists, else the embedded table.
+func current() *active {
+	if a := cur.Load(); a != nil {
+		return a
+	}
+	activeMu.Lock()
+	defer activeMu.Unlock()
+	if a := cur.Load(); a != nil {
+		return a
+	}
+	t := readTable(liveFile)
+	if t == nil {
+		t = Embedded()
+	}
+	a := newActive(t)
+	cur.Store(a)
+	return a
 }
+
+func newActive(t *Table) *active {
+	a := &active{table: t}
+	a.bareKeys, a.epochs = index(t)
+	return a
+}
+
+// Embedded returns a fresh copy of the table built into this binary: the prices as of
+// the release, and the seed of a machine's live table.
+func Embedded() *Table {
+	t := &Table{}
+	if err := json.Unmarshal(embedded, t); err != nil || t.Models == nil {
+		t = &Table{Version: "invalid", Models: map[string]Price{}}
+	}
+	if t.Aliases == nil {
+		t.Aliases = map[string]string{}
+	}
+	return t
+}
+
+// readTable reads a table file; nil when path is empty or the file is missing,
+// unreadable or holds no models.
+func readTable(path string) *Table {
+	if path == "" {
+		return nil
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil
+	}
+	t := &Table{}
+	if json.Unmarshal(b, t) != nil || len(t.Models) == 0 {
+		return nil
+	}
+	if t.Aliases == nil {
+		t.Aliases = map[string]string{}
+	}
+	return t
+}
+
+// UseLiveFile makes the table saved at path (written by Live.Refresh) the active one
+// from the next lookup on, when it exists; otherwise the embedded table stays. Call it
+// once at start-up, before anything is priced.
+func UseLiveFile(path string) {
+	activeMu.Lock()
+	defer activeMu.Unlock()
+	liveFile = path
+	cur.Store(nil)
+}
+
+// Use makes t the active table. The caller must not modify t afterwards.
+func Use(t *Table) {
+	activeMu.Lock()
+	defer activeMu.Unlock()
+	cur.Store(newActive(t))
+}
+
+// Current returns the active table. It is shared: read it, never modify it.
+func Current() *Table { return current().table }
 
 // index sorts t's history oldest first and returns the prefix-fallback keys (every
 // bare model key the table has or ever had) and the history boundaries.
@@ -168,8 +245,8 @@ func nonNeg(v int64) int64 {
 	return v
 }
 
-// Version returns the embedded table version.
-func Version() string { load(); return table.Version }
+// Version returns the active table's version.
+func Version() string { return current().table.Version }
 
 // Raw returns the embedded pricing.json bytes.
 func Raw() []byte { return embedded }
@@ -182,19 +259,19 @@ func Lookup(provider, model string) (Price, string, bool) {
 // LookupAt resolves a model name to the price in effect at the given time (a zero
 // time means the latest). Returns the matched table key.
 func LookupAt(provider, model string, at time.Time) (Price, string, bool) {
-	load()
+	a := current()
 	// Every time between two history boundaries resolves alike, so memoise per epoch.
-	epoch := len(epochs)
+	epoch := len(a.epochs)
 	if !at.IsZero() {
-		epoch = sort.Search(len(epochs), func(i int) bool { return epochs[i].After(at) })
+		epoch = sort.Search(len(a.epochs), func(i int) bool { return a.epochs[i].After(at) })
 	}
 	mk := strconv.Itoa(epoch) + "\x00" + provider + "\x00" + model
-	if v, ok := memo.Load(mk); ok {
+	if v, ok := a.memo.Load(mk); ok {
 		r := v.(lookupResult)
 		return r.p, r.key, r.ok
 	}
-	r := resolve(table, bareKeys, provider, model, at)
-	memo.Store(mk, r)
+	r := resolve(a.table, a.bareKeys, provider, model, at)
+	a.memo.Store(mk, r)
 	return r.p, r.key, r.ok
 }
 

@@ -3,10 +3,12 @@
 //
 //	func CostAt(provider, model string, at time.Time, t core.Tokens) float64
 //
-// The table is pricing.json (embedded), generated from LiteLLM's
-// model_prices_and_context_window.json plus hand-curated fallbacks taken from
-// CodexBar (agent/scripts/pricing-overrides.json). Regenerate with
-// agent/scripts/update-pricing.sh, which also copies it to web/public/pricing.json.
+// The table is built by Build from LiteLLM's model_prices_and_context_window.json plus
+// hand-curated fallbacks taken from CodexBar (overrides.json). A copy is embedded
+// (pricing.json; regenerate with agent/scripts/update-pricing.sh, which also copies it
+// to web/public/pricing.json), and each machine keeps its own up to date: Live fetches
+// the same source at the start of every sync, builds the table with the same code and
+// saves it in the state dir, where it replaces the embedded one as the active table.
 //
 // # Prices are a function of when the usage happened
 //
@@ -30,8 +32,12 @@
 //   - History entries are never edited or removed by tooling. To declare that a change
 //     was the correction of a wrong price (and should re-price old usage on the next
 //     re-read), delete its entry from pricing.json by hand.
-//   - Prices read live from a vendor catalog have no history of their own; keep one
-//     per machine with Journal.
+//   - Live prices follow the same rule, per machine: Live dates every change at the
+//     refresh that first saw it, and always builds on the table it saved last.
+//   - Build must be deterministic. If the same source could build two tables, every
+//     refresh would look like a price change (TestBuildIsDeterministic).
+//   - Prices read live from a single vendor's catalog have no history of their own;
+//     keep one per machine with Journal.
 //
 // Token semantics expected by CostAt (providers must map their source into these):
 //

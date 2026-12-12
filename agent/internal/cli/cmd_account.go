@@ -15,6 +15,7 @@ import (
 	"github.com/arnavprabhu/tally/agent/internal/pricing"
 	"github.com/arnavprabhu/tally/agent/internal/runtime"
 	"github.com/arnavprabhu/tally/agent/internal/service"
+	"github.com/arnavprabhu/tally/agent/internal/state"
 	"github.com/arnavprabhu/tally/agent/internal/upload"
 )
 
@@ -269,7 +270,7 @@ func cmdStatus(b Build, args []string) error {
 		row("last sync", "never")
 	}
 	row("updates", updateStatusLine(b, cfg, st))
-	row("pricing", pricing.Version())
+	row("pricing", pricingStatusLine(b, cfg, st))
 
 	rt := newRuntimeWith(b, cfg, st, nil, false, nil)
 	var on, off []string
@@ -295,4 +296,25 @@ func cmdStatus(b Build, args []string) error {
 		row("disabled", strings.Join(off, ", "))
 	}
 	return nil
+}
+
+// pricingStatusLine summarises the price table for `tally status`.
+func pricingStatusLine(b Build, cfg *config.Config, st *state.Store) string {
+	parts := []string{pricing.Version()}
+	ls := livePrices(b, st).Status()
+	if !cfg.LivePricingEnabled() {
+		parts = append(parts, "live prices off")
+	} else {
+		parts = append(parts, "live")
+		if !ls.OKAt.IsZero() {
+			parts = append(parts, "checked "+ago(ls.OKAt))
+		}
+		if ls.Error != "" {
+			parts = append(parts, "last error: "+ls.Error)
+		}
+	}
+	if !ls.ChangedAt.IsZero() {
+		parts = append(parts, "prices last changed "+ago(ls.ChangedAt))
+	}
+	return strings.Join(parts, " · ")
 }

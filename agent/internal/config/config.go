@@ -31,7 +31,8 @@ type Config struct {
 	Token               string                     `json:"token,omitempty"`
 	UserEmail           string                     `json:"user_email,omitempty"`
 	SyncIntervalSeconds int                        `json:"sync_interval_seconds,omitempty"`
-	AutoUpdate          *bool                      `json:"auto_update,omitempty"` // nil = on
+	AutoUpdate          *bool                      `json:"auto_update,omitempty"`  // nil = on
+	LivePricing         *bool                      `json:"live_pricing,omitempty"` // nil = on
 	Providers           map[string]*ProviderConfig `json:"providers,omitempty"`
 
 	path string
@@ -203,6 +204,17 @@ func (c *Config) AutoUpdateEnabled() bool {
 		return false
 	}
 	return c.AutoUpdate == nil || *c.AutoUpdate
+}
+
+// LivePricingEnabled: each sync refreshes model prices from the public price list
+// unless TALLY_LIVE_PRICING is 0/false/off/no or the config sets "live_pricing": false.
+// Off, the agent keeps the prices it already has.
+func (c *Config) LivePricingEnabled() bool {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv("TALLY_LIVE_PRICING"))) {
+	case "0", "false", "off", "no":
+		return false
+	}
+	return c.LivePricing == nil || *c.LivePricing
 }
 
 // Provider returns (creating) the config block for a provider.

@@ -115,7 +115,7 @@ func TestHistoryJSON(t *testing.T) {
 // The embedded table: every superseded price is what LookupAt returns just before its
 // Until, and the latest price right at the last Until.
 func TestEmbeddedHistory(t *testing.T) {
-	load()
+	table := Embedded()
 	if len(table.History.Models) == 0 {
 		t.Fatal("embedded table has no price history (regenerated from an empty file? see scripts/genpricing -replay)")
 	}

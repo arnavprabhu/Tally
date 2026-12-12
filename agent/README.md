@@ -32,6 +32,7 @@ tally keys set <id>   (stdin or hidden prompt via stty -echo)
 tally keys rm <id> | tally keys ls
 tally version
 tally update [--check] [--force]             also runs daily inside the daemon (TALLY_AUTO_UPDATE=0 to disable)
+# every sync also refreshes model prices from the public price list (TALLY_LIVE_PRICING=0 to disable)
 ```
 
 ## Versioning
@@ -49,15 +50,15 @@ automatically on any commit that changes shipped agent code; bump MINOR/MAJOR yo
 | `cmd/tally` | entrypoint; `main.version` / `main.defaultServer` set by `-ldflags -X` |
 | `internal/core` | provider contract (read-only) |
 | `internal/providers/<id>` | provider plugins, blank-imported by `internal/providers/all` |
-| `internal/pricing` | embedded `pricing.json` with price history, `CostAt()`, model-name normalisation |
+| `internal/pricing` | embedded `pricing.json` with price history, `CostAt()`, `Build()` + `overrides.json`, live refresh (`Live`), model-name normalisation |
 | `internal/runtime` | provider orchestration, dedupe, hour bucketing, ledger merge, upload |
 | `internal/upload` | HTTP client: device login, ingest (chunked + retried), agent config |
 | `internal/cache` | `core.FileCache` impl (gob, keyed by provider+path+size+mtime) |
 | `internal/config` | `~/.config/tally/config.json`, env overrides |
-| `internal/state` | `~/.local/state/tally`: `buckets.json`, `providers.json`, `last_sync.json`, `filecache.gob`, `agent.log`, lock |
+| `internal/state` | `~/.local/state/tally`: `buckets.json`, `providers.json`, `last_sync.json`, `filecache.gob`, `pricing-live.json`, `agent.log`, lock |
 | `internal/service` | launchd plist / systemd unit |
 | `internal/cli` | commands |
-| `scripts/` | `update-pricing.sh`, `genpricing/`, `pricing-overrides.json`, `build-release.sh` |
+| `scripts/` | `update-pricing.sh`, `genpricing/`, `build-release.sh` |
 
 ## Runtime semantics (for provider authors)
 
@@ -83,10 +84,21 @@ automatically on any commit that changes shipped agent code; bump MINOR/MAJOR yo
 
 `internal/pricing/pricing.json` is generated from LiteLLM's model price table plus CodexBar
 fallbacks by `scripts/update-pricing.sh` (or `make pricing`); it also copies the file to
-`web/public/pricing.json` for `GET /api/pricing`. Current version `2026.12.04-c44b7c96`,
-3,730 models. The table is embedded in the binary, so after a refresh run
-`make release` (or `pnpm build:agent` in `web/`) and reinstall the agents on the Mac,
-`tally-server` and `linux-box`.
+`web/public/pricing.json` for `GET /api/pricing`. Current version `2026.12.12-da11d381`,
+3,806 models. The generator is a thin wrapper around `pricing.Build`; the hand-curated
+fallbacks and aliases it layers on top live in `internal/pricing/overrides.json`.
+
+The embedded table is only the starting point. `pricing.Live` (run at the start of every
+sync) fetches the same LiteLLM list, at most once an hour and with `If-None-Match`, builds
+the table with `pricing.Build` and, when a price changed or a model was added, saves it
+as `pricing-live.json` in the state dir and makes it the active table. Each change is
+dated at that refresh (`pricing.Supersede`), so it applies to usage from then on and
+never to hours already priced. A model the list stops carrying keeps its last price; a
+failed fetch, or a list that lost a fifth of its models, changes nothing. A refresh always
+builds on the saved file, so the daemon and a manual `tally sync` share one history.
+`TALLY_LIVE_PRICING=0` or `"live_pricing": false` stops the refresh (the saved table stays
+in use); `TALLY_PRICING_URL` points it at another copy of the list. A release with a
+regenerated table is therefore only needed to give new installs a current starting point.
 
 `pricing.CostAt(provider, model, at, tokens)` prices tokens at the rate in effect at `at`, the
 time the usage happened. The table keeps every superseded price in `history` (maintained by

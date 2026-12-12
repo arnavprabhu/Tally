@@ -200,7 +200,8 @@ a local cron/launchd job only needs to call the daily endpoint once a day.
 
 Model names are canonicalised on ingest by `web/src/lib/model-name.mjs` so one model from
 different routers or local builds is one row. It strips router prefixes (`cline-pass/`,
-`deepseek/`, `nvidia-`, `vmc/`, `cw-`), deployment tags (`-1017`), fallback aliases, role and
+`deepseek/`, `nvidia-`, `vmc/`, `cw-`), deployment tags (`-1017`), fallback aliases, the
+`-contributor` access tag, role and
 release tags (`-trial`, `-preview`, `-control`, `-build`, `-thinking`), reasoning-effort
 suffixes (`-xhigh/-high/-medium/-low`), context tags (`[1m]`, `-900k`) and `:free`; folds
 local quantisation and build tags (`Q4_K_XL`, `oQ6e`, `MLX-4bit`, `nvfp4`, `GSQ-RCO`,
@@ -211,10 +212,15 @@ The database currently holds 89 distinct model names.
 Pricing is the LiteLLM table plus CodexBar fallbacks, refreshed with
 `agent/scripts/update-pricing.sh` (or `make pricing` in `agent/`), which writes
 `agent/internal/pricing/pricing.json` and copies it to `web/public/pricing.json` for
-`GET /api/pricing`. Current version `2026.12.04-c44b7c96`, 3,730 models; agents embed the
-same table at build time, so rebuild and reinstall them after a refresh. Historical rows
-with `cost_usd = 0`, tokens and a known price can be repriced with
-`pnpm db:backfill-pricing` — only those rows are touched.
+`GET /api/pricing`. Current version `2026.12.12-da11d381`, 3,806 models. Agents embed that
+table as their starting point and then keep it current themselves: every sync checks the
+LiteLLM price list (a conditional request, at most once an hour), rebuilds the table with
+the same code the generator uses and saves it as `pricing-live.json` in the state dir. No
+rebuild or reinstall is needed for a price change or a new model. `tally status` shows
+the table in use and when it was last checked; `TALLY_LIVE_PRICING=0` or
+`"live_pricing": false` in `config.json` turns the refresh off. Historical rows with
+`cost_usd = 0`, tokens and a known price can be repriced with `pnpm db:backfill-pricing`
+— only those rows are touched.
 
 Prices are dated: the table keeps every superseded price in `history` with the time it
 stopped applying, and usage is always priced at the rate in effect when it happened. A

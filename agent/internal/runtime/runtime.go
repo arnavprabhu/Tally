@@ -18,6 +18,7 @@ import (
 	"github.com/arnavprabhu/tally/agent/internal/cache"
 	"github.com/arnavprabhu/tally/agent/internal/config"
 	"github.com/arnavprabhu/tally/agent/internal/core"
+	"github.com/arnavprabhu/tally/agent/internal/pricing"
 	"github.com/arnavprabhu/tally/agent/internal/state"
 	"github.com/arnavprabhu/tally/agent/internal/upload"
 )
@@ -48,6 +49,15 @@ type Runtime struct {
 	Now         func() time.Time
 	Home        string
 	Client      *upload.Client // nil → built from Server + Cfg.AuthToken()
+	// Prices, when set, is asked to refresh the price table at the start of every sync
+	// (the CLI sets a *pricing.Live). Nil prices with the table already active.
+	Prices PriceRefresher
+}
+
+// PriceRefresher brings the active price table up to date; it reports whether any
+// price changed. A failure must leave the active table as it was.
+type PriceRefresher interface {
+	Refresh(ctx context.Context, now time.Time) (changed bool, err error)
 }
 
 // UserAgent is the agent UA string.
@@ -352,6 +362,17 @@ func (r *Runtime) Sync(ctx context.Context, opt SyncOptions) (*SyncResult, error
 	if opt.Full {
 		for _, rec := range ledger.Items {
 			rec.UploadedHash = ""
+		}
+	}
+
+	// Prices first: everything collected below is priced with the refreshed table. A
+	// change is dated now, so it only reaches usage from this sync on (pricing.Live).
+	if r.Prices != nil {
+		switch changed, err := r.Prices.Refresh(ctx, now); {
+		case err != nil:
+			r.logf("pricing: %v (keeping %s)", err, pricing.Version())
+		case changed:
+			r.logf("pricing: prices updated, now %s", pricing.Version())
 		}
 	}
 

@@ -76,12 +76,45 @@ test("parseIngest: lenient rows, dedupe, privacy basename, hour truncation", () 
   assert.equal(r.data.usage.length, 1);
   assert.equal(r.data.usage[0]!.project, "Tally");
   assert.equal(r.data.usage[0]!.hour, "2026-10-26T15:00:00.000Z");
-  assert.equal(r.data.usage[0]!.input_tokens, 2); // last wins
+  assert.equal(r.data.usage[0]!.input_tokens, 3); // same key after basename/hour truncation: summed
   assert.deepEqual(r.data.rejected, { accounts: 0, usage: 3, limits: 1 });
   assert.equal(ingest.parseIngest({ usage: "x" }).ok, false);
   assert.equal(ingest.parseIngest({ usage: new Array(5001).fill({}) }).ok, false);
   const imp = ingest.implicitAccounts({ ...r.data, accounts: [], usage: [{ ...r.data.usage[0]!, account_key: "" }] });
   assert.equal(imp.find((a) => a.account_key === "")!.label, "Claude (unknown account)");
+});
+
+test("parseIngest: free share from the raw name, $0 rows priced from the table", () => {
+  const price = (provider: string, model: string) =>
+    model === "muse-ember-1.1" ? { input: 1e-6, output: 2e-6 } : model === "deepseek-v4.1-flash" ? { input: 1e-6, output: 1e-6 } : null;
+  const hour = "2026-12-09T15:00:00Z";
+  const r = ingest.parseIngest(
+    {
+      usage: [
+        { provider: "opencode", model: "muse-ember-1.1-free", hour, input_tokens: 1000, output_tokens: 500 },
+        { provider: "opencode", model: "deepseek-v4.1-flash-free", hour, input_tokens: 1000, cost_usd: 0 },
+        { provider: "opencode", model: "cline-pass/deepseek-v4.1-flash-1017", hour, input_tokens: 3000, cost_usd: 0.5 },
+        { provider: "opencode", model: "iceman-free", hour, input_tokens: 10 },
+        { provider: "opencode", model: "claude-opus-5-5", hour, input_tokens: 10 },
+      ],
+    },
+    new Date("2026-12-09T16:00:00Z"),
+    price,
+  );
+  assert.ok(r.ok);
+  if (!r.ok) return;
+  const by = Object.fromEntries(r.data.usage.map((u) => [u.model, u]));
+  assert.equal(by["muse-ember-1.1"]!.cost_usd, 0.002);
+  assert.equal(by["muse-ember-1.1"]!.free_cost_usd, 0.002);
+  assert.equal(by["muse-ember-1.1"]!.free_tokens, 1500);
+  // Free and paid variants merge into one row that keeps the free part apart.
+  assert.equal(by["deepseek-v4.1-flash"]!.input_tokens, 4000);
+  assert.equal(by["deepseek-v4.1-flash"]!.free_tokens, 1000);
+  assert.ok(Math.abs(by["deepseek-v4.1-flash"]!.cost_usd - 0.501) < 1e-9);
+  assert.ok(Math.abs(by["deepseek-v4.1-flash"]!.free_cost_usd - 0.001) < 1e-9);
+  // Unpriced free model: free tokens, no value. Paid model the table lacks: untouched.
+  assert.deepEqual([by["iceman"]!.cost_usd, by["iceman"]!.free_tokens], [0, 10]);
+  assert.deepEqual([by["claude-opus-5-5"]!.cost_usd, by["claude-opus-5-5"]!.free_tokens], [0, 0]);
 });
 
 test("csv escaping", () => {

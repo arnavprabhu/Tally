@@ -2,7 +2,9 @@ import { authenticateDevice } from "@/lib/server/agent-auth";
 import { evaluateAlertsThrottled } from "@/lib/server/alerts";
 import { bodyErrorResponse, jsonError, readJsonBody } from "@/lib/server/http";
 import { applyIngest, MAX_INGEST_BYTES, parseIngest } from "@/lib/server/ingest";
+import { getPricing } from "@/lib/server/pricing";
 import { rateLimit, rateLimitResponse } from "@/lib/server/rate-limit";
+import { makePricer } from "@/lib/list-price.mjs";
 
 export async function POST(req: Request) {
   const a = await authenticateDevice(req);
@@ -21,7 +23,10 @@ export async function POST(req: Request) {
   } catch (e) {
     return bodyErrorResponse(e);
   }
-  const parsed = parseIngest(body);
+  // Rows the agent could not price (a model newer than its table) get the list price
+  // from the server's table, as of the row's hour.
+  const pricing = await getPricing();
+  const parsed = parseIngest(body, new Date(), pricing ? makePricer(pricing.json) : null);
   if (!parsed.ok) return jsonError(400, parsed.error);
   const d = parsed.data;
 

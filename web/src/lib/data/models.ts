@@ -6,10 +6,14 @@ import type { Period } from "./period";
 import { providerName } from "./format";
 import { modelFamilyColor } from "@/lib/model-colors";
 
-/** Models page: everything is API-equivalent value or tokens (real spend isn't attributable per model). */
+/**
+ * Models page: everything is API-equivalent value or tokens (real spend isn't attributable per model).
+ * Free usage (a free or local model, or an account marked Free) is kept apart: its list-price
+ * value is what it would have cost, not API value.
+ */
 export type ModelMetric = "api" | "tokens";
 export type ModelGroup = "model" | "tool";
-export type ModelSort = "api" | "tokens" | "input" | "output" | "cache" | "requests" | "rate" | "last";
+export type ModelSort = "api" | "free" | "tokens" | "input" | "output" | "cache" | "requests" | "rate" | "last";
 
 export type TokenSplit = {
   input: number;
@@ -25,11 +29,16 @@ export type ModelRow = TokenSplit & {
   label: string;
   /** Tools (providers) the model was used through, heaviest first, with their share of the model's value. */
   tools: { provider: string; label: string; share: number }[];
+  /** API-equivalent value of the usage that was not free. */
   apiUsd: number;
+  /** What the free usage would have cost at list price. */
+  freeUsd: number;
+  /** Tokens of the free usage. */
+  freeTokens: number;
   tokens: number;
   requests: number;
-  share: number; // of total API value (tokens if no value)
-  /** API value per million tokens (all token kinds), null without tokens. */
+  share: number; // of total list-price value, paid + free (tokens if no value)
+  /** List-price value (paid + free) per million tokens (all token kinds), null without tokens. */
   usdPerMtok: number | null;
   /** cache read ÷ all prompt-side tokens (input + cache read + cache write). */
   cacheHit: number | null;
@@ -41,7 +50,7 @@ export type ModelRow = TokenSplit & {
 };
 
 export type ModelStats = {
-  totals: TokenSplit & { apiUsd: number; tokens: number; requests: number };
+  totals: TokenSplit & { apiUsd: number; freeUsd: number; freeTokens: number; tokens: number; requests: number };
   rows: ModelRow[];
   modelCount: number;
   chart: ChartData;
@@ -64,6 +73,8 @@ type Row = {
   reasoning: string | number;
   requests: string | number;
   cost: string | number;
+  free_cost: string | number;
+  free_tokens: string | number;
   last_hour: Date | string | null;
 };
 
@@ -86,9 +97,18 @@ export async function getModelStats(
       SELECT to_char(u.hour AT TIME ZONE ${tz}, ${sql.raw(fmt)}) AS bucket, u.hour,
              COALESCE(u.model, '') AS model, u.provider,
              u.input_tokens, u.output_tokens, u.cache_read_tokens, u.cache_write_tokens,
-             u.reasoning_tokens, u.requests, u.cost_usd,
+             u.reasoning_tokens, u.requests,
+             -- cost_usd = paid value; free_cost = what the free part would have cost
+             u.cost_usd - u.free_cost AS cost_usd, u.free_cost, u.free_tok,
              u.input_tokens + u.output_tokens + u.cache_read_tokens + u.cache_write_tokens + u.reasoning_tokens AS t
-      FROM ${countedUsage(userId, { from: period.from, to: period.to, timezone: tz })} u
+      FROM (
+        SELECT c.*,
+               CASE WHEN c.acct_billing = 'free' THEN c.cost_usd ELSE LEAST(c.free_cost_usd, c.cost_usd) END AS free_cost,
+               CASE WHEN c.acct_billing = 'free'
+                    THEN c.input_tokens + c.output_tokens + c.cache_read_tokens + c.cache_write_tokens + c.reasoning_tokens
+                    ELSE c.free_tokens END AS free_tok
+        FROM ${countedUsage(userId, { from: period.from, to: period.to, timezone: tz })} c
+      ) u
     ), m AS (
       SELECT model, sum(cost_usd) AS cost, sum(t) AS t FROM r GROUP BY model
     ), top AS (
@@ -98,33 +118,38 @@ export async function getModelStats(
              sum(input_tokens) AS input, sum(output_tokens) AS output,
              sum(cache_read_tokens) AS cache_read, sum(cache_write_tokens) AS cache_write,
              sum(reasoning_tokens) AS reasoning, sum(requests) AS requests, sum(cost_usd) AS cost,
-             max(hour) AS last_hour
+             sum(free_cost) AS free_cost, sum(free_tok) AS free_tokens, max(hour) AS last_hour
       FROM r GROUP BY model, provider
-      ORDER BY sum(cost_usd) DESC, sum(t) DESC
+      ORDER BY sum(cost_usd + free_cost) DESC, sum(t) DESC
       LIMIT ${MAX_ROWS}
     ), cells AS (
       SELECT 'c' AS kind, bucket,
              CASE WHEN model IN (SELECT model FROM top) THEN model ELSE ${OTHER} END AS model,
              NULL::text AS provider, 0 AS input, 0 AS output, 0 AS cache_read, 0 AS cache_write, 0 AS reasoning,
-             0 AS requests, sum(${metric === "tokens" ? sql`t` : sql`cost_usd`}) AS cost, NULL::timestamptz AS last_hour
+             0 AS requests, sum(${metric === "tokens" ? sql`t` : sql`cost_usd`}) AS cost,
+             0 AS free_cost, 0 AS free_tokens, NULL::timestamptz AS last_hour
       FROM r GROUP BY 2, 3
     )
     SELECT kind, bucket, model, provider, input::text, output::text, cache_read::text, cache_write::text,
-           reasoning::text, requests::text, cost::text, last_hour FROM tbl
+           reasoning::text, requests::text, cost::text,
+           free_cost::text, free_tokens::text, last_hour FROM tbl
     UNION ALL
     SELECT kind, bucket, model, provider, input::text, output::text, cache_read::text, cache_write::text,
-           reasoning::text, requests::text, cost::text, last_hour FROM cells`);
+           reasoning::text, requests::text, cost::text,
+           free_cost::text, free_tokens::text, last_hour FROM cells`);
 
   type Acc = TokenSplit & {
     model: string;
     provider: string | null;
     apiUsd: number;
+    freeUsd: number;
+    freeTokens: number;
     requests: number;
     last: number;
     tools: Map<string, number>;
   };
   const byKey = new Map<string, Acc>();
-  const totals = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, reasoning: 0, apiUsd: 0, tokens: 0, requests: 0 };
+  const totals = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, reasoning: 0, apiUsd: 0, freeUsd: 0, freeTokens: 0, tokens: 0, requests: 0 };
   const cell = new Map<string, number>();
   const chartTotals = new Map<string, number>();
   const modelNames = new Set<string>();
@@ -152,6 +177,8 @@ export async function getModelStats(
           cacheWrite: 0,
           reasoning: 0,
           apiUsd: 0,
+          freeUsd: 0,
+          freeTokens: 0,
           requests: 0,
           last: 0,
           tools: new Map(),
@@ -171,13 +198,19 @@ export async function getModelStats(
       a[k] += s[k];
       totals[k] += s[k];
     }
+    const free = num(r.free_cost);
+    const freeTok = num(r.free_tokens);
     a.apiUsd += cost;
+    a.freeUsd += free;
+    a.freeTokens += freeTok;
     a.requests += reqs;
     totals.apiUsd += cost;
+    totals.freeUsd += free;
+    totals.freeTokens += freeTok;
     totals.requests += reqs;
     totals.tokens += tok;
-    // Tool share uses value, falling back to tokens for unpriced rows.
-    a.tools.set(provider, (a.tools.get(provider) ?? 0) + (cost > 0 ? cost : tok / 1e9));
+    // Tool share uses list-price value (paid + free), falling back to tokens for unpriced rows.
+    a.tools.set(provider, (a.tools.get(provider) ?? 0) + (cost + free > 0 ? cost + free : tok / 1e9));
     const lh = r.last_hour ? new Date(r.last_hour).getTime() : 0;
     if (lh > a.last) a.last = lh;
   }
@@ -198,7 +231,8 @@ export async function getModelStats(
     }),
   );
 
-  const useValue = totals.apiUsd > 0;
+  const totalValue = totals.apiUsd + totals.freeUsd;
+  const useValue = totalValue > 0;
   const out: ModelRow[] = [...byKey.entries()].map(([key, a]) => {
     const tokens = a.input + a.output + a.cacheRead + a.cacheWrite + a.reasoning;
     const toolTotal = [...a.tools.values()].reduce((s, v) => s + v, 0);
@@ -216,10 +250,12 @@ export async function getModelStats(
       cacheWrite: a.cacheWrite,
       reasoning: a.reasoning,
       apiUsd: a.apiUsd,
+      freeUsd: a.freeUsd,
+      freeTokens: a.freeTokens,
       tokens,
       requests: a.requests,
-      share: useValue ? a.apiUsd / totals.apiUsd : totals.tokens > 0 ? tokens / totals.tokens : 0,
-      usdPerMtok: tokens > 0 ? (a.apiUsd / tokens) * 1e6 : null,
+      share: useValue ? (a.apiUsd + a.freeUsd) / totalValue : totals.tokens > 0 ? tokens / totals.tokens : 0,
+      usdPerMtok: tokens > 0 ? ((a.apiUsd + a.freeUsd) / tokens) * 1e6 : null,
       cacheHit: prompt > 0 ? a.cacheRead / prompt : null,
       lastUsedAt: a.last ? new Date(a.last) : null,
       seriesIndex: seriesIdx.get(a.model),
@@ -245,6 +281,7 @@ export async function getModelStats(
 export function sortModelRows(rows: ModelRow[], sort: ModelSort): ModelRow[] {
   const key: Record<ModelSort, (r: ModelRow) => number> = {
     api: (r) => r.apiUsd,
+    free: (r) => r.freeUsd || (r.freeTokens > 0 ? 1e-12 : 0),
     tokens: (r) => r.tokens,
     input: (r) => r.input,
     output: (r) => r.output + r.reasoning,

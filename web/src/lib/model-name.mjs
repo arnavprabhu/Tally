@@ -2,7 +2,7 @@
 //
 // Agents report whatever their tool logged: router paths ("cline-pass/…"),
 // deployment tags ("-1017"), fallback aliases ("-contributor-fallbacks"),
-// billing tags (":free"), vendor prefixes ("moonshotai/…"), and local
+// access-tier tags ("-contributor"), billing tags (":free"), vendor prefixes ("moonshotai/…"), and local
 // quantisation/build tags (Q4_K_XL, oQ6e, MLX-4bit, …). All of those name the
 // same model and must group together.
 
@@ -25,6 +25,7 @@ export function canonicalModel(raw) {
   for (;;) {
     const before = m;
     m = m.replace(/-(?:contributor-)?fallbacks$/, "");
+    m = m.replace(/-contributor$/, ""); // access-tier tag, e.g. muse-spark-1.3-contributor
     m = m.replace(/-(?:free|latest)$/, "");
     m = m.replace(/-(?:trial|preview|control|build|thinking)$/, "");
     m = m.replace(/-(?:fast|spot|ultrafast|us)$/, "");

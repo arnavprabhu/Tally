@@ -3,6 +3,8 @@ import { sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import { runBatch } from "@/db";
 import { canonicalModel } from "@/lib/model-name.mjs";
+import { isFreeModel } from "@/lib/free-model.mjs";
+import { costOf } from "@/lib/list-price.mjs";
 
 export const MAX_USAGE_ROWS = 5000;
 export const MAX_LIMIT_ROWS = 500;
@@ -97,7 +99,18 @@ export const ingestSchema = z.object({
 });
 
 export type AccountIn = z.infer<typeof accountSchema>;
-export type UsageIn = z.infer<typeof usageSchema>;
+export type UsageIn = z.infer<typeof usageSchema> & {
+  /** Tokens and list-price value of the part of the row that was free (lib/free-model.mjs). */
+  free_tokens: number;
+  free_cost_usd: number;
+};
+
+/** List price of a canonical model in an hour (lib/list-price.mjs makePricer). */
+export type Pricer = (
+  provider: string,
+  model: string,
+  hour: string,
+) => { input: number; output: number; cache_read?: number; cache_write?: number } | null;
 export type LimitIn = z.infer<typeof limitSchema>;
 
 export type ParsedIngest = {
@@ -117,6 +130,8 @@ export type ParsedIngest = {
 export function parseIngest(
   body: unknown,
   now = new Date(),
+  /** Prices rows reported at $0 that have tokens (a model the agent's table did not know). */
+  price?: Pricer | null,
 ): { ok: true; data: ParsedIngest } | { ok: false; error: string } {
   const env = ingestSchema.safeParse(body);
   if (!env.success) {
@@ -149,7 +164,19 @@ export function parseIngest(
       continue;
     }
     const hour = new Date(Math.floor(t / 3600_000) * 3600_000).toISOString();
-    const row = { ...p.data, model: canonicalModel(p.data.model), hour };
+    const row: UsageIn = { ...p.data, model: canonicalModel(p.data.model), hour, free_tokens: 0, free_cost_usd: 0 };
+    const tokens =
+      row.input_tokens + row.output_tokens + row.cache_read_tokens + row.cache_write_tokens + row.reasoning_tokens;
+    if (row.cost_usd === 0 && tokens > 0 && price) {
+      const pr = price(row.provider, row.model, hour);
+      if (pr) row.cost_usd = Math.round(costOf(pr, row) * 1e6) / 1e6;
+    }
+    // Decided on the raw name: canonicalModel merges free variants and local builds
+    // with the paid model.
+    if (isFreeModel(p.data.model)) {
+      row.free_tokens = tokens;
+      row.free_cost_usd = row.cost_usd;
+    }
     const k = [row.provider, row.account_key, row.model, row.project, row.hour, row.source].join("\u0000");
     const prev = usage.get(k);
     if (prev) {
@@ -161,6 +188,8 @@ export function parseIngest(
       row.reasoning_tokens += prev.reasoning_tokens;
       row.requests += prev.requests;
       row.cost_usd += prev.cost_usd;
+      row.free_tokens += prev.free_tokens;
+      row.free_cost_usd += prev.free_cost_usd;
     }
     usage.set(k, row);
   }
@@ -294,12 +323,15 @@ export function buildIngestStatements(userId: string, deviceId: string, d: Parse
     }
     stmts.push(sql`
       INSERT INTO usage_hourly (user_id, device_id, provider_account_id, provider, account_key, model, project, hour, source,
-        input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, reasoning_tokens, requests, cost_usd, updated_at)
+        input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, reasoning_tokens, requests, cost_usd,
+        free_tokens, free_cost_usd, updated_at)
       SELECT ${userId}, ${deviceId}::uuid, pa.id, r.provider, r.account_key, r.model, r.project, r.hour, r.source,
-        r.input_tokens, r.output_tokens, r.cache_read_tokens, r.cache_write_tokens, r.reasoning_tokens, r.requests, r.cost_usd, now()
+        r.input_tokens, r.output_tokens, r.cache_read_tokens, r.cache_write_tokens, r.reasoning_tokens, r.requests, r.cost_usd,
+        r.free_tokens, r.free_cost_usd, now()
       FROM jsonb_to_recordset(${json(d.usage)}) AS r(provider text, account_key text, model text, project text,
         hour timestamptz, source text, input_tokens bigint, output_tokens bigint, cache_read_tokens bigint,
-        cache_write_tokens bigint, reasoning_tokens bigint, requests int, cost_usd numeric)
+        cache_write_tokens bigint, reasoning_tokens bigint, requests int, cost_usd numeric,
+        free_tokens bigint, free_cost_usd numeric)
       LEFT JOIN provider_accounts pa ON pa.user_id = ${userId} AND pa.provider = r.provider AND pa.account_key = r.account_key
       ON CONFLICT ON CONSTRAINT usage_hourly_pk DO UPDATE SET
         provider_account_id = excluded.provider_account_id,
@@ -310,6 +342,8 @@ export function buildIngestStatements(userId: string, deviceId: string, d: Parse
         reasoning_tokens = excluded.reasoning_tokens,
         requests = excluded.requests,
         cost_usd = excluded.cost_usd,
+        free_tokens = excluded.free_tokens,
+        free_cost_usd = excluded.free_cost_usd,
         updated_at = now()`);
   }
   if (d.limits.length) {

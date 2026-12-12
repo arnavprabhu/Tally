@@ -14,6 +14,7 @@ import { Pool } from "pg";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { costOf, makePricer } from "../src/lib/list-price.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 config({ path: path.join(here, "..", ".env.local"), quiet: true });
@@ -27,45 +28,7 @@ if (!process.env.DATABASE_URL) {
 const table = JSON.parse(
   fs.readFileSync(path.join(here, "..", "..", "agent", "internal", "pricing", "pricing.json"), "utf8"),
 );
-const models = table.models ?? {};
-const aliases = table.aliases ?? {};
-const pastModels = table.history?.models ?? {};
-const pastAliases = table.history?.aliases ?? {};
-
-/**
- * Value of a table key at a time: the first history entry (oldest first) that had not
- * ended yet, else the latest value. Mirrors modelAt/aliasAt in agent/internal/pricing.
- */
-function valueAt(past, latest, key, at) {
-  const entries = [...(past[key] ?? [])].sort((a, b) => Date.parse(a.until) - Date.parse(b.until));
-  for (const e of entries) if (at < Date.parse(e.until)) return e;
-  return latest[key] ?? null;
-}
-
-/** Exact bare key, alias, then the same provider's prefixed key, as of the row's hour. */
-function priceFor(provider, model, hour) {
-  const at = new Date(hour).getTime();
-  const modelAt = (k) => valueAt(pastModels, models, k, at);
-  const tryKey = (k) => {
-    const direct = modelAt(k);
-    if (direct) return direct;
-    const alias = valueAt(pastAliases, aliases, k, at);
-    const target = typeof alias === "string" ? alias : alias?.target;
-    return target ? modelAt(target) : null;
-  };
-  return tryKey(model) ?? tryKey(`${provider}/${model}`) ?? null;
-}
-
-function costOf(p, r) {
-  const input = Number(r.input_tokens ?? 0);
-  const output = Number(r.output_tokens ?? 0);
-  const reasoning = Number(r.reasoning_tokens ?? 0);
-  const cacheRead = Number(r.cache_read_tokens ?? 0);
-  const cacheWrite = Number(r.cache_write_tokens ?? 0);
-  const cr = p.cache_read ?? p.input;
-  const cw = p.cache_write ?? p.input;
-  return input * p.input + (output + reasoning) * p.output + cacheRead * cr + cacheWrite * cw;
-}
+const priceFor = makePricer(table);
 
 const pool = new Pool({
   connectionString: process.env.DATABASE_URL,
@@ -110,7 +73,10 @@ try {
 
   for (const { r, cost } of updates) {
     await client.query(
-      `UPDATE usage_hourly SET cost_usd = $1
+      // The row's free share (free_tokens, from ingest) takes the same part of the new cost.
+      `UPDATE usage_hourly SET cost_usd = $1,
+         free_cost_usd = round($1 * free_tokens::numeric / NULLIF(input_tokens + output_tokens + cache_read_tokens
+           + cache_write_tokens + reasoning_tokens, 0), 6)
        WHERE device_id = $2 AND provider = $3 AND account_key = $4 AND model = $5
          AND project = $6 AND hour = $7 AND source = $8`,
       [cost, r.device_id, r.provider, r.account_key, r.model, r.project, r.hour, r.source],

@@ -157,6 +157,10 @@ export const usageHourly = pgTable(
     reasoningTokens: bigint("reasoning_tokens", { mode: "number" }).notNull().default(0),
     requests: integer("requests").notNull().default(0),
     costUsd: numeric("cost_usd", { precision: 14, scale: 6, mode: "number" }).notNull().default(0),
+    // The part of the row that was free (a free or local model, by its raw name; see
+    // lib/free-model.mjs): its tokens and their value at list price.
+    freeTokens: bigint("free_tokens", { mode: "number" }).notNull().default(0),
+    freeCostUsd: numeric("free_cost_usd", { precision: 14, scale: 6, mode: "number" }).notNull().default(0),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [

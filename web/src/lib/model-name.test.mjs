@@ -21,6 +21,16 @@ test("router codenames and version spellings", () => {
   assert.equal(canonicalModel("moonshotai/kimi-k3.1-pro"), "kimi-k3.1-pro");
 });
 
+test("the contributor tag is dropped", () => {
+  for (const raw of ["muse-spark-1.3", "muse-spark-1.3-contributor", "opencode-go/muse-spark-1.3-contributor", "muse-spark-1.3-contributor-fallbacks"]) {
+    assert.equal(canonicalModel(raw), "muse-spark-1.3", raw);
+  }
+  assert.equal(canonicalModel("muse-spark-1.2-contributor"), "muse-spark-1.2");
+  assert.equal(canonicalModel("gpt-6.1-sol-contributor-high"), "gpt-6.1-sol");
+  // Only as a trailing tag: a name that merely contains the word is left alone.
+  assert.equal(canonicalModel("contributor-7b"), "contributor-7b");
+});
+
 test("context-window tags collapse", () => {
   assert.equal(canonicalModel("claude-opus-5-5[1m]"), "claude-opus-5-5");
   assert.equal(canonicalModel("claude-opus-5-5 (1m)"), "claude-opus-5-5");

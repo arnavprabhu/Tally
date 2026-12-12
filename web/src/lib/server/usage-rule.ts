@@ -17,13 +17,14 @@ export type CountedUsageOptions = {
 
 /**
  * `(SELECT …) ` yielding the usage_hourly columns of rows that count, plus `local_day` (date in
- * tz) and `acct_hidden`. Use as `FROM ${countedUsage(...)} u`.
+ * tz), `acct_hidden` and `acct_billing` (the account's billing mode). Use as `FROM ${countedUsage(...)} u`.
  */
 export function countedUsage(userId: string, o: CountedUsageOptions): SQL {
   return sql`(
     WITH base AS (
       SELECT u.*, (u.hour AT TIME ZONE ${o.timezone})::date AS local_day,
-             COALESCE(pa_id.hidden, pa_key.hidden, false) AS acct_hidden
+             COALESCE(pa_id.hidden, pa_key.hidden, false) AS acct_hidden,
+             COALESCE(pa_id.billing_mode, pa_key.billing_mode, 'unknown') AS acct_billing
       FROM usage_hourly u
       LEFT JOIN provider_accounts pa_id ON pa_id.id = u.provider_account_id AND pa_id.user_id = u.user_id
       LEFT JOIN provider_accounts pa_key

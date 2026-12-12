@@ -24,7 +24,7 @@ export const metadata: Metadata = { title: "Models" };
 
 const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
 
-const SORTS: ModelSort[] = ["api", "tokens", "input", "output", "cache", "requests", "rate", "last"];
+const SORTS: ModelSort[] = ["api", "free", "tokens", "input", "output", "cache", "requests", "rate", "last"];
 
 /** Token kinds, in the order the breakdown tiles show them. */
 const KINDS: { key: keyof TokenSplit; label: string; hint: string }[] = [
@@ -102,6 +102,10 @@ function Stat({
 
 const rate = (r: { usdPerMtok: number | null }) => (r.usdPerMtok == null ? "—" : `${fmtUsd(r.usdPerMtok)}/M`);
 
+/** "Would've paid" cell: list-price value of the free usage; "—" when none was free. */
+const wouldHavePaid = (r: { freeUsd: number; freeTokens: number }) =>
+  r.freeTokens <= 0 && r.freeUsd <= 0 ? "—" : r.freeUsd > 0 ? fmtUsd(r.freeUsd) : "no price";
+
 export default async function ModelsPage({ searchParams }: PageProps<"/dashboard/models">) {
   const user = await pageUser("/dashboard/models");
   const [sp, settings] = await Promise.all([searchParams, getSettings(user.id)]);
@@ -138,10 +142,11 @@ export default async function ModelsPage({ searchParams }: PageProps<"/dashboard
   const byTokens = [...st.rows].sort((a, b) => b.tokens - a.tokens);
   const topValue = byValue[0];
   const topTokens = byTokens[0];
-  const priced = st.rows.filter((r) => r.usdPerMtok != null && r.apiUsd > 0);
+  const priced = st.rows.filter((r) => r.usdPerMtok != null && r.apiUsd + r.freeUsd > 0);
   const priciest = [...priced].sort((a, b) => b.usdPerMtok! - a.usdPerMtok!)[0];
   const cacheHit = t.input + t.cacheRead + t.cacheWrite > 0 ? t.cacheRead / (t.input + t.cacheRead + t.cacheWrite) : null;
-  const unpriced = st.rows.filter((r) => r.apiUsd <= 0 && r.tokens > 0);
+  const unpriced = st.rows.filter((r) => r.apiUsd + r.freeUsd <= 0 && r.tokens > 0);
+  const listValue = t.apiUsd + t.freeUsd;
 
   const th = (k: ModelSort, label: string) => <SortTh key={k} k={k} label={label} active={sort === k} href={href({ sort: k })} />;
 
@@ -165,7 +170,7 @@ export default async function ModelsPage({ searchParams }: PageProps<"/dashboard
       ) : (
         <>
           {/* Headline stats */}
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-[2px] bg-fg border-2 border-fg shadow-hard mb-8">
+          <div className="grid grid-cols-2 lg:grid-cols-5 gap-[2px] bg-fg border-2 border-fg shadow-hard mb-8">
             <Stat
               primary
               label="Models used"
@@ -176,7 +181,7 @@ export default async function ModelsPage({ searchParams }: PageProps<"/dashboard
               label="Top by value"
               text
               value={topValue ? topValue.label : "—"}
-              sub={topValue ? `${fmtUsd(topValue.apiUsd)} · ${fmtPct(topValue.share * 100)} of value` : undefined}
+              sub={topValue ? `${fmtUsd(topValue.apiUsd)} · ${fmtPct(t.apiUsd ? (topValue.apiUsd / t.apiUsd) * 100 : 0)} of API value` : undefined}
             />
             <Stat
               label="Top by tokens"
@@ -186,7 +191,7 @@ export default async function ModelsPage({ searchParams }: PageProps<"/dashboard
             />
             <Stat
               label="Blended rate"
-              value={t.tokens > 0 ? `${fmtUsd((t.apiUsd / t.tokens) * 1e6)}/M` : "—"}
+              value={t.tokens > 0 ? `${fmtUsd((listValue / t.tokens) * 1e6)}/M` : "—"}
               sub={
                 <>
                   cache hit {cacheHit == null ? "—" : fmtPct(cacheHit * 100)}
@@ -194,6 +199,17 @@ export default async function ModelsPage({ searchParams }: PageProps<"/dashboard
                 </>
               }
             />
+            <div className="col-span-2 lg:col-span-1 grid">
+              <Stat
+                label="Free · would've paid"
+                value={t.freeTokens > 0 ? fmtUsd(t.freeUsd) : "—"}
+                sub={
+                  t.freeTokens > 0
+                    ? `${fmtTokens(t.freeTokens)} free tokens at list price · not in API value`
+                    : "no free or local model usage"
+                }
+              />
+            </div>
           </div>
 
           {/* Chart */}
@@ -250,6 +266,7 @@ export default async function ModelsPage({ searchParams }: PageProps<"/dashboard
                   <tr>
                     <th scope="col">Model</th>
                     {th("api", "API value")}
+                    {th("free", "Would've paid")}
                     <th scope="col" className="w-[140px]">Share</th>
                     {th("tokens", "Tokens")}
                     {th("input", "Input")}
@@ -270,6 +287,7 @@ export default async function ModelsPage({ searchParams }: PageProps<"/dashboard
                   <tr className="font-bold">
                     <td className="border-t-2 border-fg">Total</td>
                     <td className="r border-t-2 border-fg">{fmtUsd(t.apiUsd)}</td>
+                    <td className="r border-t-2 border-fg">{t.freeTokens > 0 ? fmtUsd(t.freeUsd) : "—"}</td>
                     <td className="border-t-2 border-fg" />
                     <td className="r border-t-2 border-fg">{fmtTokens(t.tokens)}</td>
                     <td className="r border-t-2 border-fg">{fmtTokens(t.input)}</td>
@@ -279,15 +297,19 @@ export default async function ModelsPage({ searchParams }: PageProps<"/dashboard
                     </td>
                     <td className="r border-t-2 border-fg">{cacheHit == null ? "—" : fmtPct(cacheHit * 100)}</td>
                     <td className="r border-t-2 border-fg">{fmtInt(t.requests)}</td>
-                    <td className="r border-t-2 border-fg">{t.tokens > 0 ? `${fmtUsd((t.apiUsd / t.tokens) * 1e6)}/M` : "—"}</td>
+                    <td className="r border-t-2 border-fg">{t.tokens > 0 ? `${fmtUsd((listValue / t.tokens) * 1e6)}/M` : "—"}</td>
                     <td className="border-t-2 border-fg" />
                   </tr>
                 </tfoot>
               </table>
             </div>
+            <p className="eyebrow px-4 py-3 border-t-2 border-fg">
+              API value counts paid and subscription usage at list price. Free usage (free models, local models and
+              accounts marked Free) shows under Would&apos;ve paid instead: what it would have cost at the same list price.
+            </p>
             {unpriced.length > 0 && (
               <p className="eyebrow px-4 py-3 border-t-2 border-fg">
-                {unpriced.length} model{unpriced.length === 1 ? " has" : "s have"} no list price yet, so {unpriced.length === 1 ? "it shows" : "they show"} $0 API value
+                {unpriced.length} model{unpriced.length === 1 ? " has" : "s have"} no list price yet, so {unpriced.length === 1 ? "it shows" : "they show"} $0
               </p>
             )}
           </Panel>
@@ -325,8 +347,18 @@ function ModelTr({ r, group, nowMs }: { r: ModelRow; group: ModelGroup; nowMs: n
             <span aria-hidden="true" className="inline-block w-3 h-3 shrink-0 border-[1.5px] border-fg" />
           )}
           <div className="min-w-0">
-            <div className="truncate font-bold" title={r.label}>
-              {r.label}
+            <div className="flex items-center gap-1.5 min-w-0">
+              <span className="truncate font-bold" title={r.label}>
+                {r.label}
+              </span>
+              {r.freeTokens > 0 && (
+                <span
+                  className="shrink-0 border-[1.5px] border-fg px-1 text-[10px] font-bold uppercase tracking-wider leading-tight"
+                  title={`${fmtTokens(r.freeTokens)} of ${fmtTokens(r.tokens)} tokens were free`}
+                >
+                  {r.freeTokens >= r.tokens ? "free" : `${Math.max(1, Math.round((r.freeTokens / r.tokens) * 100))}% free`}
+                </span>
+              )}
             </div>
             {sub && (
               <div className="truncate text-[11px] text-muted uppercase tracking-wider" title={sub}>
@@ -337,6 +369,7 @@ function ModelTr({ r, group, nowMs }: { r: ModelRow; group: ModelGroup; nowMs: n
         </div>
       </td>
       <td className="r font-bold">{fmtUsd(r.apiUsd)}</td>
+      <td className="r">{wouldHavePaid(r)}</td>
       <td>
         <ShareBar share={r.share} fill={r.color ?? (r.seriesIndex != null ? seriesFill(r.seriesIndex) : "url(#tp-dots)")} />
       </td>

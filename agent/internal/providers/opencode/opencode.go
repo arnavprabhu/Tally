@@ -29,28 +29,38 @@ func (provider) Info() core.Info {
 		EnvKeys:     []string{"OPENCODE_COOKIE"},
 		DefaultOn:   true,
 		Description: "OpenCode CLI token usage + recorded cost from its local SQLite history",
-		Docs:        "Reads ~/.local/share/opencode/opencode.db (OPENCODE_DB, XDG_DATA_HOME); optional Console quota/spend via `tally keys set opencode` with an opencode.ai Cookie header",
+		Docs:        "Reads ~/.local/share/opencode/opencode.db and each T3 Code OpenCode instance's data home (t3=off skips them; OPENCODE_DB, XDG_DATA_HOME); optional Console quota/spend via `tally keys set opencode` with an opencode.ai Cookie header",
 	}
 }
 
-func dbPath(env *core.Env) string {
+func dbPaths(env *core.Env) []string {
 	if p := strings.TrimSpace(env.Options["db_path"]); p != "" {
-		return kit.ExpandHome(env.Home, p)
+		return []string{kit.ExpandHome(env.Home, p)}
 	}
-	return kit.OpenCodeDBPath(env.Home, "opencode", "OPENCODE_DB")
+	t3 := !strings.EqualFold(strings.TrimSpace(env.Options["t3"]), "off")
+	return kit.OpenCodeDBPaths(env.Home, "OPENCODE_DB", t3)
 }
 
 func (provider) Detect(env *core.Env) bool {
-	return kit.Exists(dbPath(env)) || env.APIKey() != ""
+	for _, p := range dbPaths(env) {
+		if kit.Exists(p) {
+			return true
+		}
+	}
+	return env.APIKey() != ""
 }
 
 func (provider) Collect(ctx context.Context, env *core.Env) (*core.Result, error) {
 	res := &core.Result{}
 	var errs []error
 
-	rows, err := kit.ScanOpenCodeDB(ctx, dbPath(env))
-	if err != nil {
-		errs = append(errs, err)
+	var rows []kit.OpenCodeRow
+	for _, p := range dbPaths(env) {
+		r, err := kit.ScanOpenCodeDB(ctx, p)
+		if err != nil {
+			errs = append(errs, err)
+		}
+		rows = append(rows, r...)
 	}
 	res.Events = kit.FilterSince(env, kit.OpenCodeEvents(id, rows, func(r kit.OpenCodeRow) bool {
 		return r.ProviderID != "opencode-go"

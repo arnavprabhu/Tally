@@ -46,6 +46,39 @@ func OpenCodeDBPath(home, app, envVar string) string {
 	return filepath.Join(dir, name)
 }
 
+// OpenCodeDBPaths resolves every OpenCode database to scan: an explicit $<envVar>
+// (filename or absolute path) wins; otherwise <dataHome>/opencode/opencode.db plus the
+// private data home of each T3 Code OpenCode instance (when t3 is true). See
+// T3OpenCodeDataHomes.
+func OpenCodeDBPaths(home, envVar string, t3 bool) []string {
+	if envVar != "" {
+		if v := strings.TrimSpace(os.Getenv(envVar)); v != "" {
+			if v == ":memory:" {
+				return nil
+			}
+			if filepath.IsAbs(v) {
+				return []string{v}
+			}
+			return []string{filepath.Join(DataHome(home), "opencode", v)}
+		}
+	}
+	paths := []string{filepath.Join(DataHome(home), "opencode", "opencode.db")}
+	if t3 {
+		for _, dir := range T3OpenCodeDataHomes(home) {
+			paths = append(paths, filepath.Join(dir, "opencode", "opencode.db"))
+		}
+	}
+	seen := map[string]bool{}
+	out := paths[:0]
+	for _, p := range paths {
+		if !seen[p] {
+			seen[p] = true
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
 type ocTokens struct {
 	Total     *int64 `json:"total"`
 	Input     int64  `json:"input"`

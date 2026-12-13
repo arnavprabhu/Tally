@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"testing"
 
 	"github.com/arnavprabhu/tally/agent/internal/providers/cliagentkit/kittest"
@@ -36,6 +37,51 @@ func TestCollectLocal(t *testing.T) {
 	}
 	if recorded < 0.752 {
 		t.Errorf("recorded cost not used: %v", recorded)
+	}
+}
+
+func TestCollectT3Instance(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("XDG_DATA_HOME", "")
+	t.Setenv("OPENCODE_DB", "")
+	env := kittest.Env(t, home)
+	kittest.Write(t, filepath.Join(home, ".t3", "userdata", "settings.json"), `{
+	  "providerInstances": {
+	    "opencode_go_2": {"driver": "opencode", "environment": [
+	      {"name": "XDG_DATA_HOME", "value": "~/.local/share/opencode-go2"}
+	    ]}
+	  }
+	}`)
+	kittest.OpenCodeFixture(t, filepath.Join(home, ".local", "share", "opencode-go2", "opencode"))
+
+	p := provider{}
+	if !p.Detect(env) {
+		t.Fatal("T3 Code instance data home not detected")
+	}
+	res, err := p.Collect(context.Background(), env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Events) != 3 {
+		t.Fatalf("events = %d, want 3", len(res.Events))
+	}
+	for _, e := range res.Events {
+		if e.Model == "glm-5" {
+			t.Error("opencode-go row leaked into opencode")
+		}
+	}
+
+	// t3=off returns to the default data home only.
+	env.Options["t3"] = "off"
+	if p.Detect(env) {
+		t.Error("detected with t3=off and no default DB")
+	}
+	res, err = p.Collect(context.Background(), env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Events) != 0 {
+		t.Fatalf("events with t3=off = %d", len(res.Events))
 	}
 }
 

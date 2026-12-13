@@ -1,7 +1,8 @@
 // Package opencodego implements the "opencodego" provider: OpenCode Go subscription usage.
 //
-//   - Local logs: `opencode-go` assistant rows from ~/.local/share/opencode/opencode.db
-//     (recorded cost is authoritative).
+//   - Local logs: `opencode-go` assistant rows from the OpenCode databases
+//     (~/.local/share/opencode/opencode.db plus each T3 Code OpenCode instance's private
+//     data home; recorded cost is authoritative).
 //   - Limits: GET https://opencode.ai/inference/go/v1/usage (rolling 5h / weekly / monthly,
 //     with each meter's status and reset time) using the Go API key the OpenCode CLI already
 //     stored (credential table or auth.json "opencode-go"), an active unexpired OpenCode
@@ -52,19 +53,28 @@ func (provider) Info() core.Info {
 		EnvKeys:     []string{"OPENCODE_API_KEY"},
 		DefaultOn:   true,
 		Description: "OpenCode Go usage from local OpenCode history (live model prices) + 5h/weekly/monthly quota",
-		Docs:        "Reads opencode-go rows in ~/.local/share/opencode/opencode.db; cost from the live Go model catalog; quota via the OpenCode CLI's stored Go key/login or OPENCODE_API_KEY",
+		Docs:        "Reads opencode-go rows in the OpenCode databases (the default data home and each T3 Code OpenCode instance; t3=off skips them); cost from the live Go model catalog; quota via the OpenCode CLI's stored Go key/login or OPENCODE_API_KEY",
 	}
 }
 
-func dbPath(env *core.Env) string {
+func dbPaths(env *core.Env) []string {
 	if p := strings.TrimSpace(env.Options["db_path"]); p != "" {
-		return kit.ExpandHome(env.Home, p)
+		return []string{kit.ExpandHome(env.Home, p)}
 	}
-	return kit.OpenCodeDBPath(env.Home, "opencode", "OPENCODE_DB")
+	t3 := !strings.EqualFold(strings.TrimSpace(env.Options["t3"]), "off")
+	return kit.OpenCodeDBPaths(env.Home, "OPENCODE_DB", t3)
 }
 
-func authPath(env *core.Env) string {
-	return filepath.Join(kit.DataHome(env.Home), "opencode", "auth.json")
+// authPaths are the legacy OpenCode auth.json stores, one per scanned data home.
+func authPaths(env *core.Env) []string {
+	paths := []string{filepath.Join(kit.DataHome(env.Home), "opencode", "auth.json")}
+	if strings.TrimSpace(env.Options["db_path"]) == "" &&
+		!strings.EqualFold(strings.TrimSpace(env.Options["t3"]), "off") {
+		for _, dir := range kit.T3OpenCodeDataHomes(env.Home) {
+			paths = append(paths, filepath.Join(dir, "opencode", "auth.json"))
+		}
+	}
+	return paths
 }
 
 func (provider) Detect(env *core.Env) bool {
@@ -76,15 +86,24 @@ func (provider) Detect(env *core.Env) bool {
 	if legacyToken(env) != "" {
 		return true
 	}
-	return kit.OpenCodeHasGo(dbPath(env))
+	for _, p := range dbPaths(env) {
+		if kit.OpenCodeHasGo(p) {
+			return true
+		}
+	}
+	return false
 }
 
 func (provider) Collect(ctx context.Context, env *core.Env) (*core.Result, error) {
 	res := &core.Result{}
 	var errs []error
-	rows, err := kit.ScanOpenCodeDB(ctx, dbPath(env))
-	if err != nil {
-		errs = append(errs, err)
+	var rows []kit.OpenCodeRow
+	for _, p := range dbPaths(env) {
+		r, err := kit.ScanOpenCodeDB(ctx, p)
+		if err != nil {
+			errs = append(errs, err)
+		}
+		rows = append(rows, r...)
 	}
 	var prices *pricing.Journal
 	for _, r := range rows {
@@ -118,7 +137,13 @@ func resolveToken(ctx context.Context, env *core.Env) (string, bool) {
 	if k := strings.TrimSpace(env.APIKey()); k != "" {
 		return k, true
 	}
-	if creds, hasTable := kit.ReadOpenCodeCredentials(ctx, dbPath(env), "opencode-go", "opencode"); hasTable {
+	hasTable := false
+	for _, p := range dbPaths(env) {
+		creds, ok := kit.ReadOpenCodeCredentials(ctx, p, "opencode-go", "opencode")
+		if !ok {
+			continue
+		}
+		hasTable = true
 		for _, c := range creds {
 			if c.Integration == "opencode" && c.Type != "oauth" {
 				continue
@@ -127,6 +152,8 @@ func resolveToken(ctx context.Context, env *core.Env) (string, bool) {
 				return t, false
 			}
 		}
+	}
+	if hasTable {
 		// An existing v2 credential table means legacy auth.json entries are stale.
 		return "", false
 	}
@@ -134,15 +161,20 @@ func resolveToken(ctx context.Context, env *core.Env) (string, bool) {
 }
 
 func legacyToken(env *core.Env) string {
-	var auth map[string]map[string]any
-	if kit.ReadJSON(authPath(env), &auth) != nil {
-		return ""
+	for _, p := range authPaths(env) {
+		var auth map[string]map[string]any
+		if kit.ReadJSON(p, &auth) != nil {
+			continue
+		}
+		e := auth["opencode-go"]
+		if e == nil || kit.Str(e["type"]) != "api" {
+			continue
+		}
+		if k := kit.Str(e["key"]); k != "" {
+			return k
+		}
 	}
-	e := auth["opencode-go"]
-	if e == nil || kit.Str(e["type"]) != "api" {
-		return ""
-	}
-	return kit.Str(e["key"])
+	return ""
 }
 
 func fetchUsage(ctx context.Context, env *core.Env, url, token string) ([]core.Limit, error) {

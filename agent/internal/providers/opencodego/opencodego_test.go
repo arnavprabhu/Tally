@@ -112,6 +112,66 @@ func TestLiveModelPrices(t *testing.T) {
 	}
 }
 
+func TestCollectT3Instance(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("XDG_DATA_HOME", "")
+	t.Setenv("OPENCODE_DB", "")
+	env := kittest.Env(t, home)
+	kittest.Write(t, filepath.Join(home, ".t3", "userdata", "settings.json"), `{
+	  "providerInstances": {
+	    "opencode_go_2": {"driver": "opencode", "environment": [
+	      {"name": "XDG_DATA_HOME", "value": "~/.local/share/opencode-go2"}
+	    ]}
+	  }
+	}`)
+	kittest.OpenCodeFixture(t, filepath.Join(home, ".local", "share", "opencode-go2", "opencode"))
+	serveGoAPI(t,
+		`{"usage":{"rolling":{"status":"ok","percent":10},"weekly":{"status":"ok","percent":20},"monthly":{"status":"ok","percent":30}}}`,
+		`{"data":[{"id":"glm-5","cost":{"text":{"input":{"price":2},"output":{"price":10}}}}]}`)
+
+	p := provider{}
+	if !p.Detect(env) {
+		t.Fatal("T3 Code instance data home not detected")
+	}
+	res, err := p.Collect(context.Background(), env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Events) != 1 || res.Events[0].Model != "glm-5" || res.Events[0].CostUSD != 0.01 {
+		t.Fatalf("events %+v", res.Events)
+	}
+	if len(res.Limits) != 3 || len(res.Accounts) != 1 {
+		t.Fatalf("limits %+v accounts %+v", res.Limits, res.Accounts)
+	}
+
+	// t3=off returns to the default data home only.
+	env.Options["t3"] = "off"
+	if p.Detect(env) {
+		t.Error("detected with t3=off and no default DB")
+	}
+}
+
+func TestLegacyAuthJSONInT3Instance(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("XDG_DATA_HOME", "")
+	t.Setenv("OPENCODE_DB", "")
+	kittest.Write(t, filepath.Join(home, ".t3", "userdata", "settings.json"), `{
+	  "providerInstances": {
+	    "opencode_go_2": {"driver": "opencode", "environment": [
+	      {"name": "XDG_DATA_HOME", "value": "~/go2data"}
+	    ]}
+	  }
+	}`)
+	kittest.Write(t, filepath.Join(home, "go2data", "opencode", "auth.json"), `{"opencode-go":{"type":"api","key":"legacy-go2"}}`)
+	env := kittest.Env(t, home)
+	if tok, explicit := resolveToken(context.Background(), env); tok != "legacy-go2" || explicit {
+		t.Errorf("token %q %v", tok, explicit)
+	}
+	if !(provider{}).Detect(env) {
+		t.Error("legacy key in a T3 instance should detect")
+	}
+}
+
 func TestLegacyAuthJSON(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("XDG_DATA_HOME", "")

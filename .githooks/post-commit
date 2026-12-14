@@ -1,0 +1,11 @@
+#!/bin/sh
+# Tags a commit that carries a newly signed agent release as vX.Y.Z (see pre-commit).
+# Push it with `git push --follow-tags`; the release workflow then publishes it on GitHub.
+set -eu
+root=$(git rev-parse --show-toplevel)
+git diff-tree --no-commit-id --name-only -r HEAD -- agent/release/release.txt | grep -q . || exit 0
+tag="v$(cat "$root/agent/VERSION")"
+if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
+  exit 0
+fi
+git tag -a "$tag" -m "Tally agent $tag" && echo "post-commit: tagged $tag (push with: git push --follow-tags)"

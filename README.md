@@ -1,5 +1,16 @@
 # Tally
 
+<p align="center">
+  <img src="assets/social-preview.png" alt="Tally dashboard: API-equivalent value by month, split by AI coding tool" width="820">
+</p>
+
+<p align="center">
+  <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-ff5a1f"></a>
+  <img alt="Self-hosted" src="https://img.shields.io/badge/self--hosted-yes-000000">
+  <img alt="Platforms: macOS and Linux" src="https://img.shields.io/badge/agent-macOS%20%7C%20Linux-000000">
+  <img alt="Built with Go and Next.js" src="https://img.shields.io/badge/built%20with-Go%20%2B%20Next.js-000000">
+</p>
+
 **Every token. Every dollar. Every machine.**
 
 Tally tracks how much you use AI coding tools and what it costs, across all of your
@@ -62,8 +73,7 @@ curl -fsS -H "Authorization: Bearer $CRON_SECRET" http://localhost:3000/api/cron
 **Updating.** Pull, rebuild, restart:
 
 ```sh
-cd Tally && git pull
-cd web && pnpm install && pnpm db:migrate && pnpm build:agent && pnpm build
+sh scripts/update.sh     # git pull, install, migrate, rebuild the agent downloads and the app
 # then restart `pnpm start` (or your service)
 ```
 
@@ -326,8 +336,10 @@ of truth, and each release is tagged `vX.Y.Z`.
   your own changes), nothing is published and agents simply stay on the version they have.
 - **Cutting a release (maintainers and forks).** Enable the repo hooks once per clone
   with `git config core.hooksPath .githooks`. Any commit that changes shipped agent code
-  then bumps the **patch** version and signs the release (`scripts/sign-release.sh`) with
-  the key at `~/.config/tally-release/signing.key`. `TALLY_NO_RELEASE=1 git commit …`
+  then bumps the **patch** version, signs the release (`scripts/sign-release.sh`) with
+  the key at `~/.config/tally-release/signing.key` and tags it `vX.Y.Z`. Push with
+  `git push --follow-tags`: the [release workflow](.github/workflows/release.yml) rebuilds
+  the tag, checks it against the signature and publishes a GitHub release. `TALLY_NO_RELEASE=1 git commit …`
   commits agent code without releasing it; `scripts/bump-version.sh minor|major` bumps
   further. A fork that changes the agent needs its own key, because agents only trust
   the keys compiled into them:
@@ -357,7 +369,8 @@ web/            Next.js app: src/app (pages + /api), src/db (Drizzle schema), dr
   src/lib/server/  owner lookup (session.ts), ingest, alerts, push
   src/lib/model-name.mjs  model canonicalisation used on ingest
   scripts/      normalize-models.mjs, backfill-pricing.mjs, seed-demo.mjs, build-agent.sh
-scripts/        repo tooling (version bump, release signing)
+scripts/        repo tooling (update, version bump, release signing)
+assets/         images for the README and the repo's social preview
 .githooks/      pre-commit (agent version bump + release signing)
 SPEC.md         shared contract between agent and web
 ```

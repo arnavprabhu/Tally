@@ -1,0 +1,49 @@
+# Publishes a GitHub release for every agent version tag (vX.Y.Z).
+# The job rebuilds the agent from source and only publishes when the result matches the
+# signed manifest in agent/release/, so each release doubles as a public check that the
+# signed binaries are exactly what this source produces.
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: agent/go.mod
+          cache-dependency-path: agent/go.sum
+      - name: Build and check against the signed manifest
+        run: |
+          set -eu
+          version=$(cat agent/VERSION)
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "tag $GITHUB_REF_NAME does not match agent/VERSION ($version)" >&2
+            exit 1
+          fi
+          OUT="$RUNNER_TEMP/downloads" sh agent/scripts/build-release.sh
+          # build-release.sh copies release.txt only when the build matches the signature.
+          test -f "$RUNNER_TEMP/downloads/release.txt"
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          {
+            echo "Agent $GITHUB_REF_NAME, rebuilt from this tag and matched against the signed manifest."
+            echo
+            echo "**Self-hosted servers:** run \`sh scripts/update.sh\` in your checkout and restart the dashboard. Your agents then update themselves from your server."
+            echo
+            echo '```'
+            cat "$RUNNER_TEMP/downloads/release.txt"
+            echo '```'
+          } > "$RUNNER_TEMP/notes.md"
+          gh release create "$GITHUB_REF_NAME" "$RUNNER_TEMP"/downloads/* \
+            --title "Tally $GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/notes.md" --verify-tag

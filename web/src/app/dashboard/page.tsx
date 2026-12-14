@@ -3,12 +3,13 @@ import { pageUser } from "@/lib/data/auth";
 import Link from "next/link";
 import { getSettings } from "@/lib/data/common";
 import { firstUsageDay, getOverview, type Metric } from "@/lib/data/overview";
-import { isAllTime, resolvePeriod } from "@/lib/data/period";
+import { isAllTime, periodParams, resolvePeriod } from "@/lib/data/period";
 import { fmtInt, fmtMultiplier, fmtRelative, fmtTokens, fmtUsd } from "@/lib/data/format";
 import { StackedBars } from "@/components/charts/stacked-bars";
 import { BreakdownTable } from "@/components/dashboard/breakdown-table";
 import { LimitGroupCard, groupLimits } from "@/components/dashboard/limit-card";
 import { PeriodPicker } from "@/components/dashboard/period-picker";
+import { ZoomBar } from "@/components/dashboard/zoom-bar";
 import { ConnectFirstMachine, PageHeader, Panel } from "@/components/dashboard/ui";
 
 export const metadata: Metadata = { title: "Overview" };
@@ -66,13 +67,19 @@ export default async function OverviewPage({ searchParams }: PageProps<"/dashboa
 
   const t = ov.totals;
   const chartFmt = metric === "tokens" ? fmtTokens : (n: number) => fmtUsd(n, { compact: true });
-  const metricHref = (m: Metric) => {
+  // Links keep every current param and change some (null = remove).
+  const href = (patch: Record<string, string | null>) => {
     const s = new URLSearchParams();
-    for (const [k, v] of Object.entries(sp)) if (typeof v === "string" && k !== "m") s.set(k, v);
-    if (m !== "api") s.set("m", m);
+    for (const [k, v] of Object.entries(sp)) if (typeof v === "string") s.set(k, v);
+    for (const [k, v] of Object.entries(patch)) {
+      if (v == null) s.delete(k);
+      else s.set(k, v);
+    }
     const qs = s.toString();
     return `/dashboard${qs ? `?${qs}` : ""}`;
   };
+  const metricHref = (m: Metric) => href({ m: m === "api" ? null : m });
+  const modelsQs = new URLSearchParams({ ...periodParams(period), ...(metric === "tokens" ? { m: "tokens" } : {}) }).toString();
 
   return (
     <>
@@ -126,9 +133,7 @@ export default async function OverviewPage({ searchParams }: PageProps<"/dashboa
       {/* Chart */}
       <Panel
         className="mb-8"
-        title={`${metric === "tokens" ? "Tokens" : metric === "real" ? "Real spend" : "API-equivalent value"} by ${
-          period.granularity === "hour" ? "hour" : "day"
-        } · split by provider`}
+        title={`${metric === "tokens" ? "Tokens" : metric === "real" ? "Real spend" : "API-equivalent value"} by ${period.granularity} · split by provider`}
         right={
           <nav className="seg" aria-label="Chart metric">
             {METRICS.map((m) => (
@@ -139,6 +144,7 @@ export default async function OverviewPage({ searchParams }: PageProps<"/dashboa
           </nav>
         }
       >
+        <ZoomBar period={period} href={href} />
         <StackedBars
           title={`${metric} by ${period.granularity}`}
           buckets={ov.chart.buckets}
@@ -147,6 +153,7 @@ export default async function OverviewPage({ searchParams }: PageProps<"/dashboa
           values={ov.chart.values}
           format={chartFmt}
           currentBucket={ov.chart.currentBucket}
+          drillHref={period.key === "all" && period.granularity !== "hour" ? (b) => href({ p: "all", z: b, by: null }) : undefined}
           legend
         />
         {metric === "real" && period.granularity === "hour" && (
@@ -184,7 +191,7 @@ export default async function OverviewPage({ searchParams }: PageProps<"/dashboa
         <Panel title="By account" flush right={<Link href="/dashboard/accounts" className="btn btn-sm">Edit</Link>}>
           <BreakdownTable rows={ov.byAccount} nameHeader="Account" showReal />
         </Panel>
-        <Panel title="By model" flush right={<Link href={`/dashboard/models${period.key === "custom" ? `?p=custom&from=${period.fromDay}&to=${period.toDay}` : period.key === "30d" ? "" : `?p=${period.key}`}${metric === "tokens" ? `${period.key === "30d" ? "?" : "&"}m=tokens` : ""}`} className="btn btn-sm">Details →</Link>}>
+        <Panel title="By model" flush right={<Link href={`/dashboard/models${modelsQs ? `?${modelsQs}` : ""}`} className="btn btn-sm">Details →</Link>}>
           <BreakdownTable rows={ov.byModel} nameHeader="Model" max={12} />
         </Panel>
         <Panel title="By project" flush>

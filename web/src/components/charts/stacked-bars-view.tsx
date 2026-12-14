@@ -1,6 +1,7 @@
 "use client";
 
 import { useId, useLayoutEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import { seriesFill } from "./patterns";
 
 // Interactive stacked bars. All numbers arrive pre-formatted from the server wrapper
@@ -31,6 +32,8 @@ export type StackedBarsViewProps = {
   showTotals: boolean;
   currentIndex: number;
   legend: boolean;
+  /** Per bucket: where clicking the bar zooms to (null = not zoomable). */
+  hrefs?: (string | null)[];
 };
 
 const W = 960;
@@ -40,6 +43,16 @@ const M = { l: 70, r: 10, t: 22, b: 36 };
 export function StackedBarsView(p: StackedBarsViewProps) {
   const [hover, setHover] = useState<{ i: number; s: number | null } | null>(null);
   const [legendHover, setLegendHover] = useState<number | null>(null);
+  // Zooming: a click (or Enter) on a bar opens its link. A touch has no hover, so the first tap
+  // on a bar only shows its tooltip and the second one zooms.
+  const router = useRouter();
+  const [touch, setTouch] = useState(false);
+  const armed = useRef(-1); // bar the last tap landed on
+  const firstTap = useRef(false);
+  const zoom = (i: number) => {
+    const href = p.hrefs?.[i];
+    if (href) router.push(href, { scroll: false });
+  };
   const tipId = useId();
   const scrollRef = useRef<HTMLDivElement>(null);
   const tipRef = useRef<HTMLDivElement>(null);
@@ -111,15 +124,35 @@ export function StackedBarsView(p: StackedBarsViewProps) {
                 const bx = x0 + (band - bw) / 2;
                 const isCurrent = i === p.currentIndex;
                 const dimBar = hover != null && hover.i !== i;
+                const href = p.hrefs?.[i] ?? null;
                 let acc = 0;
                 return (
                   <g
                     key={b}
                     tabIndex={p.totals[i] > 0 ? 0 : -1}
                     onFocus={() => setHover({ i, s: null })}
-                    onBlur={() => setHover(null)}
+                    onBlur={() => {
+                      setHover(null);
+                      if (armed.current === i) armed.current = -1;
+                    }}
                     onPointerEnter={() => setHover({ i, s: null })}
-                    style={{ outline: "none" }}
+                    onPointerDown={(e) => {
+                      const isTouch = e.pointerType === "touch";
+                      setTouch(isTouch);
+                      firstTap.current = isTouch && armed.current !== i;
+                      armed.current = i;
+                    }}
+                    onClick={() => {
+                      if (firstTap.current) firstTap.current = false;
+                      else zoom(i);
+                    }}
+                    onKeyDown={(e) => {
+                      if (href && (e.key === "Enter" || e.key === " ")) {
+                        e.preventDefault();
+                        zoom(i);
+                      }
+                    }}
+                    style={{ outline: "none", cursor: href ? "zoom-in" : undefined }}
                   >
                     <rect
                       x={x0}
@@ -241,6 +274,11 @@ export function StackedBarsView(p: StackedBarsViewProps) {
                   </li>
                 ))}
             </ul>
+            {p.hrefs?.[tip.i] && (
+              <p className="mt-2 pt-2 border-t-2 border-fg text-[10.5px] font-bold uppercase tracking-wider text-muted">
+                {touch ? "Tap again" : "Click"} to zoom in
+              </p>
+            )}
           </div>
         )}
       </div>

@@ -18,6 +18,7 @@ import { StackedBars } from "@/components/charts/stacked-bars";
 import { ShareBar } from "@/components/charts/meter";
 import { seriesFill, Swatch } from "@/components/charts/patterns";
 import { PeriodPicker } from "@/components/dashboard/period-picker";
+import { ZoomBar } from "@/components/dashboard/zoom-bar";
 import { EmptyState, PageHeader, Panel } from "@/components/dashboard/ui";
 
 export const metadata: Metadata = { title: "Models" };
@@ -227,6 +228,7 @@ export default async function ModelsPage({ searchParams }: PageProps<"/dashboard
               </nav>
             }
           >
+            <ZoomBar period={period} href={href} />
             <StackedBars
               title={`${metric} by ${period.granularity} by model`}
               buckets={st.chart.buckets}
@@ -235,6 +237,7 @@ export default async function ModelsPage({ searchParams }: PageProps<"/dashboard
               values={st.chart.values}
               format={metric === "tokens" ? fmtTokens : (n: number) => fmtUsd(n, { compact: true })}
               currentBucket={st.chart.currentBucket}
+              drillHref={period.key === "all" && period.granularity !== "hour" ? (b) => href({ p: "all", z: b, by: null }) : undefined}
               splitBy="model"
               legend
             />

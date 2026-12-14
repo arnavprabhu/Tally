@@ -28,6 +28,66 @@ test("user codes + tokens", () => {
   assert.equal(tokens.sha256Hex("abc"), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
 });
 
+test("all time: month / year bars, zoom and bar-size switch", async () => {
+  const { resolvePeriod, periodParams, zoomCrumbs } = await import("../src/lib/data/period");
+  const now = new Date("2026-12-13T18:00:00Z");
+  const tz = "America/Chicago";
+  const all = (sp: Record<string, string>, firstDay = "2025-10-20") => resolvePeriod({ p: "all", ...sp }, tz, now, { firstDay });
+
+  // Whole history: one bar per month, switchable to year or day.
+  const a = all({});
+  assert.equal(a.granularity, "month");
+  assert.deepEqual(a.byOptions, ["year", "month", "day"]);
+  assert.equal(a.buckets[0], "2025-10");
+  assert.equal(a.buckets.at(-1), "2026-12");
+  assert.equal(a.buckets.length, 15);
+  assert.equal(a.todayKey, "2026-12");
+  assert.deepEqual(all({ by: "year" }).buckets, ["2025", "2026"]);
+  assert.equal(all({ by: "day" }).buckets.length, 420);
+  assert.equal(all({ by: "hour" }).granularity, "month"); // not offered here
+  assert.equal(all({}, "2021-01-05").granularity, "year"); // past three years: per year
+  assert.deepEqual(periodParams(all({ by: "year" })), { p: "all", by: "year" });
+  assert.deepEqual(periodParams(a), { p: "all" });
+
+  // Zoom into a year: the part of the history inside it, per month.
+  const y = all({ z: "2025" });
+  assert.equal(y.zoom, "2025");
+  assert.equal(y.fromDay, "2025-10-20");
+  assert.equal(y.toDay, "2025-12-31");
+  assert.deepEqual(y.buckets, ["2025-10", "2025-11", "2025-12"]);
+  assert.deepEqual(y.byOptions, ["month", "day"]);
+  assert.equal(y.label, "2025");
+  assert.equal(y.from.toISOString(), "2025-10-20T05:00:00.000Z");
+  assert.equal(y.to.toISOString(), "2026-01-01T06:00:00.000Z");
+
+  // Zoom into a month: per day, clamped to today; into a day: per hour.
+  const m = all({ z: "2026-12" });
+  assert.equal(m.granularity, "day");
+  assert.deepEqual(m.byOptions, []);
+  assert.equal(m.fromDay, "2026-12-01");
+  assert.equal(m.toDay, "2026-12-13");
+  assert.equal(m.label, "December 2026");
+  assert.equal(all({ z: "2026-12", by: "month" }).granularity, "day");
+  const d = all({ z: "2026-11-05" });
+  assert.equal(d.granularity, "hour");
+  assert.equal(d.buckets.length, 24);
+  assert.equal(d.label, "November 5, 2026");
+  assert.deepEqual(zoomCrumbs(d.zoom).map((c) => c.zoom), [null, "2026", "2026-11", "2026-11-05"]);
+  assert.deepEqual(periodParams(d), { p: "all", z: "2026-11-05" });
+
+  // Bad or out-of-history zooms fall back to the whole history; other periods ignore z.
+  for (const z of ["2024", "2027-01", "2026-13", "2026-02-30", "x", "2026-1"]) assert.equal(all({ z }).zoom, null, z);
+  const p30 = resolvePeriod({ p: "30d", z: "2026", by: "month" }, tz, now);
+  assert.equal(p30.zoom, null);
+  assert.equal(p30.granularity, "day");
+  assert.deepEqual(p30.byOptions, []);
+
+  // A history inside one month has nothing coarser to show.
+  const short = all({}, "2026-12-02");
+  assert.equal(short.granularity, "day");
+  assert.deepEqual(short.byOptions, []);
+});
+
 test("periodRange in timezones", () => {
   const now = new Date("2026-10-26T03:30:00Z"); // Sunday 22:30 in Chicago (CDT), Monday in UTC
   const d = time.periodRange("day", now, "America/Chicago");

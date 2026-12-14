@@ -4,7 +4,7 @@ import { getSpendByAccountWithDaily } from "@/lib/server/metrics";
 import { countedUsage } from "@/lib/server/usage-rule";
 import { accountDisplay, listAccounts, listDevices, type AccountRow } from "./common";
 import { getLimits, type LimitItem } from "./limits";
-import type { Period } from "./period";
+import { BUCKET_SQL_FORMAT, type Granularity, type Period } from "./period";
 import { providerName } from "./format";
 import { modelFamilyColor } from "@/lib/model-colors";
 
@@ -50,7 +50,7 @@ export type BreakdownRow = {
 export type ChartSeries = { key: string; label: string; index: number; total: number; color?: string };
 export type ChartData = {
   buckets: string[];
-  granularity: "hour" | "day";
+  granularity: Granularity;
   series: ChartSeries[];
   values: number[][]; // [bucket][series]
   metric: Metric;
@@ -111,7 +111,7 @@ export async function getOverview(
   tz: string,
   metric: Metric,
 ): Promise<Overview> {
-  const fmt = period.granularity === "hour" ? `'YYYY-MM-DD"T"HH24'` : `'YYYY-MM-DD'`;
+  const fmt = BUCKET_SQL_FORMAT[period.granularity];
   const spendOpts = { from: period.from, to: period.to, timezone: tz };
 
   // One scan, one row per (bucket, provider), model, device, account and project instead of
@@ -287,12 +287,17 @@ export async function getOverview(
     .map((x) => x.p);
   const seriesIdx = new Map(providerOrder.map((p, i) => [p, i]));
 
-  // Real-spend chart cells (day granularity only — per-provider daily spend).
+  // Real-spend chart cells, from per-provider daily spend (hours have no spend of their own).
   if (metric === "real") {
-    if (period.granularity === "day") {
-      // Per-provider daily spend from the same compute() as spendByAccount (no extra queries).
+    if (period.granularity !== "hour") {
+      // Per-provider daily spend from the same compute() as spendByAccount (no extra queries),
+      // summed into the month / year a day belongs to: a bucket key is a prefix of its days.
+      const keyLen = period.granularity === "day" ? 10 : period.granularity === "month" ? 7 : 4;
       for (const p of providerOrder)
-        for (const [day, t] of spend.dailyByProvider.get(p) ?? []) cell.set(`${day}|${p}`, t.realUsd);
+        for (const [day, t] of spend.dailyByProvider.get(p) ?? []) {
+          const ck = `${day.slice(0, keyLen)}|${p}`;
+          cell.set(ck, (cell.get(ck) ?? 0) + t.realUsd);
+        }
     } else {
       // Hourly: real spend accrues through "now", so spread it evenly over the elapsed hours.
       const elapsed = period.buckets.filter((b) => b <= period.todayKey);

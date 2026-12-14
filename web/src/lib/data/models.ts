@@ -2,7 +2,7 @@ import { sql } from "drizzle-orm";
 import { queryRows, num } from "@/lib/server/db-util";
 import { countedUsage } from "@/lib/server/usage-rule";
 import type { ChartData, ChartSeries } from "./overview";
-import type { Period } from "./period";
+import { BUCKET_SQL_FORMAT, type Period } from "./period";
 import { providerName } from "./format";
 import { modelFamilyColor } from "@/lib/model-colors";
 
@@ -87,7 +87,7 @@ export async function getModelStats(
   metric: ModelMetric,
   group: ModelGroup,
 ): Promise<ModelStats> {
-  const fmt = period.granularity === "hour" ? `'YYYY-MM-DD"T"HH24'` : `'YYYY-MM-DD'`;
+  const fmt = BUCKET_SQL_FORMAT[period.granularity];
   const weight = metric === "tokens" ? sql`t` : sql`cost`;
 
   // Same counted-row rule as the overview. The top CHART_MODELS models (by the chart metric)

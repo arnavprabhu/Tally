@@ -1,10 +1,10 @@
 import { seriesFill } from "./patterns";
 import { StackedBarsView } from "./stacked-bars-view";
-import { shortDayLabel } from "@/lib/data/period";
+import { shortDayLabel, type Granularity } from "@/lib/data/period";
 
 export type StackedBarsProps = {
   buckets: string[];
-  granularity: "hour" | "day";
+  granularity: Granularity;
   series: { key: string; label: string; index: number; total?: number; color?: string }[];
   values: number[][]; // [bucket][series]
   format: (n: number) => string;
@@ -14,6 +14,8 @@ export type StackedBarsProps = {
   legend?: boolean;
   /** What the series are, for the accessible description ("provider", "model"). */
   splitBy?: string;
+  /** Link for a bar that can be zoomed into (clicking it navigates there); null for none. */
+  drillHref?: (bucket: string) => string | null;
 };
 
 function niceCeil(max: number): { top: number; step: number } {
@@ -31,7 +33,7 @@ const MONTHS = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "
  * Server wrapper: scale, ticks and every label are computed and formatted here (format
  * functions can't cross into client components); StackedBarsView draws and handles hover.
  */
-export function StackedBars({ buckets, granularity, series, values, format, currentBucket, title, legend, splitBy = "provider" }: StackedBarsProps) {
+export function StackedBars({ buckets, granularity, series, values, format, currentBucket, title, legend, splitBy = "provider", drillHref }: StackedBarsProps) {
   const totals = values.map((row) => row.reduce((s, v) => s + v, 0));
   const max = Math.max(0, ...totals);
   const n = Math.max(1, buckets.length);
@@ -40,14 +42,25 @@ export function StackedBars({ buckets, granularity, series, values, format, curr
   const ticks: { v: number; label: string }[] = [];
   for (let v = 0; v <= top + step / 2; v += step) ticks.push({ v, label: format(v) });
 
-  const labelEvery = granularity === "hour" ? 3 : Math.max(1, Math.ceil(n / 10));
-  const xLabel = (b: string) => (granularity === "hour" ? b.slice(11, 13) : shortDayLabel(b));
+  // Bars from more than one year name the year: months on the axis, days in the tooltip.
+  const multiYear = n > 1 && buckets[0].slice(0, 4) !== buckets[n - 1].slice(0, 4);
+  const labelEvery = granularity === "hour" ? 3 : Math.max(1, Math.ceil(n / (granularity === "day" || multiYear ? 10 : 14)));
+  const monthName = (b: string) => MONTHS[Number(b.slice(5, 7)) - 1];
+  const xLabel = (b: string) =>
+    granularity === "hour"
+      ? b.slice(11, 13)
+      : granularity === "day"
+        ? shortDayLabel(b)
+        : granularity === "month"
+          ? `${monthName(b)}${multiYear ? ` ’${b.slice(2, 4)}` : ""}`
+          : b;
   const heading = (b: string) => {
     if (granularity === "hour") {
       const [, m, d] = b.slice(0, 10).split("-").map(Number);
       return `${MONTHS[m - 1]} ${String(d).padStart(2, "0")} · ${b.slice(11, 13)}:00`;
     }
-    return shortDayLabel(b);
+    if (granularity === "day") return `${shortDayLabel(b)}${multiYear ? ` ${b.slice(0, 4)}` : ""}`;
+    return granularity === "month" ? `${monthName(b)} ${b.slice(0, 4)}` : b;
   };
   const peak = totals.indexOf(max);
 
@@ -66,7 +79,7 @@ export function StackedBars({ buckets, granularity, series, values, format, curr
   return (
     <StackedBarsView
       title={title}
-      ariaLabel={`${title}. Peak ${format(max)}${peak >= 0 && max > 0 ? ` on ${heading(buckets[peak])}` : ""}. Hover or focus a bar for the split by ${splitBy}.`}
+      ariaLabel={`${title}. Peak ${format(max)}${peak >= 0 && max > 0 ? ` ${granularity === "day" || granularity === "hour" ? "on" : "in"} ${heading(buckets[peak])}` : ""}. Hover or focus a bar for the split by ${splitBy}.`}
       buckets={buckets}
       xLabels={xLabels}
       headings={buckets.map(heading)}
@@ -86,6 +99,7 @@ export function StackedBars({ buckets, granularity, series, values, format, curr
       showTotals={showTotals}
       currentIndex={currentBucket ? buckets.indexOf(currentBucket) : -1}
       legend={Boolean(legend)}
+      hrefs={drillHref ? buckets.map((b, i) => (totals[i] > 0 ? drillHref(b) : null)) : undefined}
     />
   );
 }

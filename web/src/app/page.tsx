@@ -73,8 +73,8 @@ export default async function Home() {
             name: "Tally",
             url: absUrl("/"),
             logo: absUrl("/icon.svg"),
-            email: LEGAL.email,
-            founder: { "@type": "Person", name: LEGAL.operator },
+            ...(LEGAL.email ? { email: LEGAL.email } : {}),
+            ...(LEGAL.operatorName ? { founder: { "@type": "Person", name: LEGAL.operatorName } } : {}),
           },
           {
             "@type": "WebSite",

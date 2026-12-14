@@ -44,8 +44,7 @@ export async function buildLlmsTxt(): Promise<string> {
 - Price: free
 - Platforms: macOS and Linux (amd64, arm64)
 - Supported tools: ${providers.length}
-- Operator: ${LEGAL.operator} (${LEGAL.email})
-- Not to be confused with Tally Forms (tally.so) or TallyPrime accounting software. This Tally is an AI usage tracker; it is not a proxy, account switcher or finance app.
+${LEGAL.operatorName ? `- Operator: ${LEGAL.operatorName}${LEGAL.email ? ` (${LEGAL.email})` : ""}\n` : ""}- Not to be confused with Tally Forms (tally.so) or TallyPrime accounting software. This Tally is an AI usage tracker; it is not a proxy, account switcher or finance app.
 
 ## Docs
 

@@ -128,11 +128,34 @@ export function Table({ head, rows }: { head: string[]; rows: React.ReactNode[][
   );
 }
 
+/** The operator's contact address, or neutral wording when this install publishes none. */
 export function Mail() {
+  if (!LEGAL.email) return <>the operator of this server</>;
   return (
     <a href={`mailto:${LEGAL.email}`} className="link">
       {LEGAL.email}
     </a>
+  );
+}
+
+/** Operator name, location and email, each on its own line when set. */
+export function ContactBlock() {
+  return (
+    <p>
+      {LEGAL.operatorName || "The operator of this Tally server"}
+      {LEGAL.location && (
+        <>
+          <br />
+          {LEGAL.location}
+        </>
+      )}
+      {LEGAL.email && (
+        <>
+          <br />
+          Email: <Mail />
+        </>
+      )}
+    </p>
   );
 }
 

@@ -8,7 +8,7 @@ single-user install; the `user.plan` column is left over from the earlier hosted
 
 ```
 SPEC.md                 this file — the contract every part follows
-web/                    Next.js 16 (App Router, TS, Tailwind v4, pnpm) — self-hosted on tally-server, Tailscale-only
+web/                    Next.js 16 (App Router, TS, Tailwind v4, pnpm) — self-hosted, single-user
   src/db/schema.ts      Drizzle schema (Postgres)  ← CONTRACT, owned by lead
   src/db/index.ts       drizzle client (node-postgres)
   drizzle/              generated SQL migrations (drizzle-kit)
@@ -16,19 +16,19 @@ web/                    Next.js 16 (App Router, TS, Tailwind v4, pnpm) — self-
   src/lib/model-name.mjs     model-name canonicalisation used on ingest
   src/app/api/**        HTTP API (ingest, device auth, export, push, cron)
   src/app/**            UI pages
-  scripts/              restore-dump.mjs, normalize-models.mjs, backfill-pricing.mjs, build-agent.sh
+  scripts/              normalize-models.mjs, backfill-pricing.mjs, seed-demo.mjs, build-agent.sh
 agent/                  Go 1.27 CLI + daemon `tally` (macOS + Linux, CGO_ENABLED=0)
-references/CodexBar/    reference implementation (Swift) of ~130 provider integrations — READ ONLY
+references/             optional local reference material (gitignored, not part of the repo)
 ```
 
 ## Stack decisions
-- Hosting: **self-hosted on `tally-server`** (Ubuntu 26.04) at `https://tally.example.com` (Tailscale-only, via `tailscale serve`). Next.js runs as the systemd user unit `tally-web` on `127.0.0.1:3000`; Postgres 18 runs on the same host, listening on localhost only. The repo is mirrored at `~/projects/Tally` on that host.
-- DB: local Postgres 15+ (18 on `tally-server`). Env: `DATABASE_URL`. ORM: drizzle-orm + `pg` (node-postgres driver). Migrations: drizzle-kit (`pnpm db:generate`, `pnpm db:migrate`).
-- Auth: **none**. Single-user install: every request acts as the owner account named by `TALLY_OWNER_EMAIL` (default `owner@example.com`). No sign-in, sessions, passwords or OAuth. Agents still authenticate with device tokens minted by the device-code flow and approved at `/device`.
+- Hosting: **self-hosted** on a machine you control. Next.js (`next start`) and Postgres run on the same host or anywhere `DATABASE_URL` reaches. There is no sign-in, so the dashboard belongs on a private network or behind your own auth; agents on other machines need it at an `https` URL.
+- DB: Postgres 15+. Env: `DATABASE_URL`. ORM: drizzle-orm + `pg` (node-postgres driver). Migrations: drizzle-kit (`pnpm db:generate`, `pnpm db:migrate`).
+- Auth: **none**. Single-user install: every request acts as the owner account named by `TALLY_OWNER_EMAIL` (created on first run when the database has no accounts). No sign-in, sessions, passwords or OAuth. Agents still authenticate with device tokens minted by the device-code flow and approved at `/device`.
 - Email: Resend (`RESEND_API_KEY`, `EMAIL_FROM`). If key missing → log to console, never crash.
 - Push: Web Push (VAPID) via `web-push`. Env: `NEXT_PUBLIC_VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`.
 - Cron: alerts are evaluated **on every ingest** for that user (real time); a daily endpoint `/api/cron/daily` (auth: `Authorization: Bearer $CRON_SECRET`) handles cleanup + daily-budget rollovers and can be called by a local scheduler.
-- App URL env: `NEXT_PUBLIC_APP_URL` (defaults to `http://localhost:3000`; production `https://tally.example.com`).
+- App URL env: `NEXT_PUBLIC_APP_URL` (defaults to `http://localhost:3000`; set it to the URL the dashboard is served at).
 
 ## Privacy rule (hard requirement)
 Only numbers + labels ever leave a machine: provider, model, project name (basename of the repo/cwd), hostname, timestamps (hour buckets), token counts, request counts, cost, plan-limit percentages/reset times, account label (email or org name the provider reports — user can rename/hide). **Never** prompts, completions, code, file paths beyond the project basename, API keys, OAuth tokens or cookies. API keys for API-billing providers stay on the machine (agent config, 0600).

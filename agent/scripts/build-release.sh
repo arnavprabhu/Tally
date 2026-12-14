@@ -21,7 +21,13 @@ case "$VERSION" in
   [0-9]*.[0-9]*.[0-9]*) ;;
   *) echo "build-release: VERSION must be MAJOR.MINOR.PATCH, got '$VERSION'" >&2; exit 1 ;;
 esac
-SERVER="${TALLY_DEFAULT_SERVER:-https://tally.example.com}"
+# Default server baked into the binaries: $TALLY_DEFAULT_SERVER, else what the repo's
+# scripts/default-server.sh resolves (private deploy file, then the web app's URL).
+SERVER="${TALLY_DEFAULT_SERVER:-}"
+if [ -z "$SERVER" ] && [ -f "$AGENT_DIR/../scripts/default-server.sh" ]; then
+  SERVER=$(sh "$AGENT_DIR/../scripts/default-server.sh")
+fi
+SERVER="${SERVER:-http://localhost:3000}"
 OUT="${OUT:-$AGENT_DIR/../web/public/downloads}"
 RELEASE_DIR="${RELEASE_DIR:-$AGENT_DIR/release}"
 TARGETS="${TARGETS:-darwin/arm64 darwin/amd64 linux/amd64 linux/arm64}"

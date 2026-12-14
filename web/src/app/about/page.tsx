@@ -31,9 +31,9 @@ export default async function AboutPage() {
     ["What it never uploads", "Prompts, completions, source code, file paths, API keys, OAuth tokens or cookies."],
     ["Platforms", "macOS and Linux (amd64 and arm64). The dashboard runs in any browser."],
     ["Price", "Free."],
-    ["Made by", `${LEGAL.operator}, ${LEGAL.operatorDescription}.`],
+    ["Run by", LEGAL.operatorName ? `${LEGAL.operatorName}, ${LEGAL.operatorDescription}.` : "Whoever runs this self-hosted install."],
     ["Website", LEGAL.site],
-    ["Contact", LEGAL.email],
+    ...(LEGAL.email ? ([["Contact", LEGAL.email]] as [string, string][]) : []),
   ];
   const notThis = [
     "not Tally Forms (tally.so), the form builder",

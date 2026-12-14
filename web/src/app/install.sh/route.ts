@@ -210,7 +210,7 @@ fi
 say ""
 if "$dir/tally" status 2>/dev/null | grep -q "not logged in"; then
   say "Next: link this machine to your Tally account"
-  say "  $tally_cmd login$( [ "$TALLY_SERVER" = "$DEFAULT_SERVER" ] || printf ' --server %s' "$TALLY_SERVER")"
+  say "  $tally_cmd login --server $TALLY_SERVER"
   if [ -n "$service_ok" ]; then
     say "The background service is already running and starts syncing as soon as you log in."
   fi

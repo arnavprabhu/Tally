@@ -85,9 +85,11 @@ export function SiteFooter() {
           <Link href="/open-source" className="link">
             Open source
           </Link>
-          <a href={`mailto:${LEGAL.email}`} className="link">
-            Contact
-          </a>
+          {LEGAL.email && (
+            <a href={`mailto:${LEGAL.email}`} className="link">
+              Contact
+            </a>
+          )}
         </nav>
       </div>
     </footer>

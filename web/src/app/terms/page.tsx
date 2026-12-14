@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { pageSeo } from "@/lib/seo";
 import Link from "next/link";
-import { Caps, LegalPage, List, Mail, Section } from "@/components/legal";
+import { Caps, ContactBlock, LegalPage, List, Mail, Section } from "@/components/legal";
 import { LEGAL } from "@/lib/legal";
 
 const TITLE = "Terms of Service";
@@ -238,11 +238,16 @@ export default function TermsPage() {
 
       <Section id="law" n={++n} title="Governing law and disputes">
         <p>
-          These Terms are governed by the laws of the State of {LEGAL.state} and applicable US federal law, without
-          regard to conflict-of-laws rules. Before filing a claim, you agree to try to resolve the dispute informally by
-          emailing <Mail /> with a description of the issue; if it is not resolved within 30 days, either party may
-          bring proceedings. Subject to the next sentence, any proceedings will be brought exclusively in the state or
-          federal courts located in the State of {LEGAL.state}, and both parties consent to their jurisdiction. If you
+          These Terms are governed by{" "}
+          {LEGAL.state
+            ? `the laws of the State of ${LEGAL.state} and applicable US federal law`
+            : "the laws of the place where the operator of this server is established"}
+          , without regard to conflict-of-laws rules. Before filing a claim, you agree to try to resolve the dispute
+          informally by contacting <Mail /> with a description of the issue; if it is not resolved within 30 days,
+          either party may bring proceedings. Subject to the next sentence, any proceedings will be brought exclusively
+          in{" "}
+          {LEGAL.state ? `the state or federal courts located in the State of ${LEGAL.state}` : "the courts of that place"},
+          and both parties consent to their jurisdiction. If you
           are a consumer living outside the United States, you keep the protection of the mandatory laws of your country
           of residence and may bring proceedings in its courts.
         </p>
@@ -280,13 +285,7 @@ export default function TermsPage() {
       </Section>
 
       <Section id="contact" n={++n} title="Contact">
-        <p>
-          {LEGAL.operator}
-          <br />
-          {LEGAL.state}, {LEGAL.country}
-          <br />
-          Email: <Mail />
-        </p>
+        <ContactBlock />
       </Section>
     </LegalPage>
   );

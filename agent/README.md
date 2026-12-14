@@ -3,9 +3,12 @@
 Go CLI + background daemon that reads local AI-tool logs / vendor usage APIs, buckets usage
 into UTC hours and uploads **numbers only** to the Tally server (see `/SPEC.md`).
 
-The default server is `https://tally.example.com` (`TALLY_DEFAULT_SERVER` in `make
-release`, baked in with `-ldflags -X main.defaultServer`). Production agents run on the Mac
-as a launchd LaunchAgent and on `tally-server` and `linux-box` as systemd user units.
+The server an agent talks to is `$TALLY_SERVER`, then `server` in its config (set by
+`tally login --server URL`), then the default baked into the binary with
+`-ldflags -X main.defaultServer`. Release builds take that default from
+`../scripts/default-server.sh`: `TALLY_DEFAULT_SERVER`, else your private
+`.deploy/deploy.env`, else the web app's `NEXT_PUBLIC_APP_URL`. The background service is
+a launchd LaunchAgent on macOS and a systemd user unit on Linux.
 
 ```
 make build            # bin/tally

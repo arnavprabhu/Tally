@@ -1,6 +1,6 @@
 # Tally agent. `make help` for targets.
 VERSION ?= $(shell tr -d ' \n\r' < VERSION 2>/dev/null || echo 0.0.0)
-TALLY_DEFAULT_SERVER ?= https://tally.example.com
+TALLY_DEFAULT_SERVER ?= $(shell sh ../scripts/default-server.sh 2>/dev/null || echo http://localhost:3000)
 LDFLAGS := -s -w -X main.version=$(VERSION) -X main.defaultServer=$(TALLY_DEFAULT_SERVER)
 CORE_PKGS := ./internal/core/... ./internal/pricing/... ./internal/config/... ./internal/state/... \
 	./internal/cache/... ./internal/runtime/... ./internal/upload/... ./internal/service/... \

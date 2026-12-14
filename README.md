@@ -6,20 +6,91 @@ Tally tracks how much you use AI coding tools and what it costs, across all of y
 machines and accounts, in one dashboard. A small agent runs on each machine. It reads the
 usage logs and quota APIs your tools already have, and uploads only hourly totals.
 
-Tally is self-hosted on **tally-server** (Ubuntu 26.04) and reachable only over Tailscale at
-**https://tally.example.com**. It is a single-user install with no sign-in: every
-request is the owner account named by `TALLY_OWNER_EMAIL` (default
-`owner@example.com`), so the dashboard opens straight away.
+Tally is self-hosted: you run the dashboard and its Postgres database on a machine you
+control, and nothing is sent anywhere else. It is a single-user install with no sign-in,
+so keep it on a private network (localhost, a VPN, a tailnet) or behind your own auth.
+
+## Quick start
+
+You need **Node 20+**, **pnpm 9+** and **Postgres 15+**. The agent is built with Go
+1.27; if Go is not installed, the build downloads a pinned, checksum-verified toolchain.
 
 ```sh
-curl -fsSL https://tally.example.com/install.sh | sh
+git clone https://github.com/arnavprabhu/Tally.git
+cd Tally/web
+
+createdb tally                  # any empty Postgres database works
+cp .env.example .env.local      # then edit it, see below
+pnpm install
+pnpm db:migrate                 # creates the schema
+pnpm build:agent                # builds the agent downloads that /install.sh serves
+pnpm build && pnpm start        # dashboard at http://localhost:3000
+```
+
+Set four values in `web/.env.local`:
+
+| Variable | What to put |
+|---|---|
+| `DATABASE_URL` | Your Postgres, e.g. `postgresql://localhost:5432/tally` |
+| `TALLY_OWNER_EMAIL` | Your email. The owner account is created on first run and alert emails go here |
+| `NEXT_PUBLIC_APP_URL` | The URL you open the dashboard at. Use the address your other machines can reach |
+| `CRON_SECRET` | Any long random string: `openssl rand -base64 32` |
+
+Then, on every machine whose AI usage you want to track (including the server itself):
+
+```sh
+curl -fsSL http://localhost:3000/install.sh | sh     # use your NEXT_PUBLIC_APP_URL
 tally login
 ```
 
-The first command installs the agent and its background service. The second links this
-machine to the install through a device-code flow: it shows a code, you approve it at
-`/device` in the browser, and syncing starts a few seconds later. The agent updates itself
-once a day after that.
+The first command installs the agent and its background service. The second links the
+machine through a device-code flow: it shows a code, you approve it at `/device` in the
+browser, and syncing starts a few seconds later. Open `/dashboard` to see your usage.
+
+**More than one machine.** Agents only talk to an `https` server (plain `http` is allowed
+for localhost). To track other machines, put the dashboard behind HTTPS at a URL they can
+reach, for example with `tailscale serve`, Caddy or any reverse proxy, and set
+`NEXT_PUBLIC_APP_URL` to that URL before `pnpm build:agent` and `pnpm build`.
+
+**Keep it running.** Run `pnpm start` under your service manager of choice (a systemd
+user unit, launchd, pm2, Docker) and call the daily housekeeping job once a day:
+
+```sh
+curl -fsS -H "Authorization: Bearer $CRON_SECRET" http://localhost:3000/api/cron/daily
+```
+
+### Want an agent to set it up for you? Copy this prompt
+
+Paste this into a coding agent (Claude Code, Codex, Cursor, …) on the machine that will
+host Tally:
+
+```text
+Set up Tally, a self-hosted AI usage and cost tracker, on this machine.
+Repo: https://github.com/arnavprabhu/Tally. Read its README.md first and follow the Quick start.
+
+1. Check the prerequisites: Node 20+, pnpm 9+ and a running Postgres 15+. If something is
+   missing, tell me what you want to install and how, and wait for my OK.
+2. Clone the repo and create an empty Postgres database named "tally".
+3. Copy web/.env.example to web/.env.local and fill it in:
+   - DATABASE_URL for the database you just created
+   - TALLY_OWNER_EMAIL: ask me for my email
+   - NEXT_PUBLIC_APP_URL: ask me whether I only want this machine tracked
+     (http://localhost:3000) or other machines too (then I need an https URL they can
+     reach; offer to set one up with tailscale serve or a reverse proxy)
+   - CRON_SECRET: generate one with `openssl rand -base64 32`
+   Never print the contents of .env.local or any secret.
+4. In web/: pnpm install, pnpm db:migrate, pnpm build:agent, pnpm build. Then start the app
+   so that it keeps running after you finish (a systemd user unit on Linux, a launchd
+   agent on macOS) and confirm <APP_URL>/api/health returns 200.
+5. Install the agent: `curl -fsSL <APP_URL>/install.sh | sh`, then run
+   `tally login --server <APP_URL> --no-browser`, show me the approval link and wait
+   until I have approved it.
+6. Run `tally sync` and `tally status`, and tell me which tools were detected.
+7. Schedule the daily job: once a day, GET <APP_URL>/api/cron/daily with the header
+   "Authorization: Bearer <CRON_SECRET>".
+8. Finish with a short summary: the dashboard URL, how the app and the agent are kept
+   running, how to stop or uninstall them, and the install command for my other machines.
+```
 
 ---
 
@@ -70,17 +141,17 @@ Only numbers and a few labels leave your machine:
 
 Account ids are hashed before upload. You can inspect every byte with
 `tally sync --dry-run`. Keys for billing APIs are stored locally in
-`~/.config/tally/config.json` (mode 0600). See https://tally.example.com/privacy.
+`~/.config/tally/config.json` (mode 0600). Your install serves the full policy at `/privacy`.
 
 ---
 
 ## How it works
 
 ```
- your machines                                    tally-server (Tailscale)
+ your machines                                    your Tally server
 ┌───────────────────────────────┐                ┌─────────────────────────────────┐
 │ tally daemon (launchd/systemd)│  hourly totals │ Next.js 16 · single-user        │
-│  ├ reads local tool logs      │ ─────────────▶ │ /api/ingest → local Postgres 18 │
+│  ├ reads local tool logs      │ ─────────────▶ │ /api/ingest → your Postgres     │
 │  ├ polls quota/billing APIs   │  device token  │ dashboard · alerts · CSV export │
 │  └ dedupes, buckets by hour   │                │ daily job (cleanup, summaries)  │
 └───────────────────────────────┘                └─────────────────────────────────┘
@@ -92,9 +163,7 @@ Account ids are hashed before upload. You can inspect every byte with
   (machine, provider, account, model, project, hour), so retries and several machines
   never double count.
 - **Web** (`web/`, Next.js 16 App Router with TypeScript and Tailwind v4, Drizzle + `pg` on
-  Postgres 18). It runs on `tally-server` as the systemd user unit `tally-web` on
-  `127.0.0.1:3000`, published by `tailscale serve`; Postgres listens on localhost only.
-  Single-user owner account with no sign-in. Machines link through a device-code flow, and
+  Postgres 15+). Single-user owner account with no sign-in. Machines link through a device-code flow, and
   the server stores only the hash of each device token.
 - **[`SPEC.md`](SPEC.md)** is the contract between the two: the schema, the HTTP API, the
   privacy rules and the agent CLI.
@@ -133,30 +202,18 @@ to installed agents. To turn updates off, set `TALLY_AUTO_UPDATE=0` or put
 
 - `TALLY_INSTALL_DIR`: where to put the binary (default `~/.local/bin`).
 - `TALLY_SKIP_SERVICE=1`: install the binary only.
-- `TALLY_SERVER`: use a self-hosted server.
+- `TALLY_SERVER`: link to a different server than the one the installer came from.
 - `TALLY_QUIET=1`: print less.
 
 The installer refuses to run through `sudo`, because Tally is a per-user install.
 
 ## Development
 
-**Requirements:** Go 1.27+, Node 20+, pnpm 9, and Postgres 15+ (the host runs 18).
-
-In production the database lives on `tally-server` and listens on localhost only. To use it
-from the Mac, keep a tunnel open in another terminal and point `DATABASE_URL` at it:
-
-```sh
-ssh -L 5432:127.0.0.1:5432 tally-server
-# DATABASE_URL=postgresql://localhost:5432/tally
-```
-
-Or run a throwaway local Postgres (Homebrew `postgresql@18`, Postgres.app, Docker) and
-`createdb tally`.
+**Requirements:** Go 1.27+, Node 20+, pnpm 9 and Postgres 15+. Any Postgres works: a
+system package, Homebrew, Postgres.app or Docker. Create an empty database and point
+`DATABASE_URL` at it.
 
 ```sh
-# one-time database setup, for a local Postgres
-createdb tally
-
 # agent
 cd agent
 make build            # → bin/tally (version from agent/VERSION)
@@ -165,10 +222,9 @@ go run ./cmd/tally sync --dry-run
 
 # web
 cd web
-cp .env.example .env.local   # set DATABASE_URL and CRON_SECRET (openssl rand -base64 32)
+cp .env.example .env.local   # set DATABASE_URL, TALLY_OWNER_EMAIL, CRON_SECRET
 pnpm install
 pnpm db:migrate       # creates the schema from drizzle/
-pnpm db:restore       # optional: load the old hosted DB dump from .local-backup/neon-dump
 pnpm build:agent      # optional: tarballs + installer under public/downloads
 pnpm dev              # http://localhost:3000
 pnpm typecheck && pnpm lint && pnpm build
@@ -181,9 +237,14 @@ have dry runs (`node scripts/normalize-models.mjs --dry-run`,
 
 **Web environment** (`web/.env.local`; see SPEC.md for details).
 
-- Database and owner: `DATABASE_URL`, `NEXT_PUBLIC_APP_URL` (in production
-  `https://tally.example.com`; `/install.sh` reads it), `TALLY_OWNER_EMAIL`
-  (default `owner@example.com`; that row must exist in `user`).
+- Database and owner: `DATABASE_URL`, `NEXT_PUBLIC_APP_URL` (the URL the dashboard is
+  served at; `/install.sh` and the agent build read it) and `TALLY_OWNER_EMAIL` (the
+  single account every request acts as; created on first run).
+- Operator details (optional, shown on `/about`, `/privacy`, `/terms` and published in
+  `/.well-known/security.txt`): `NEXT_PUBLIC_TALLY_OPERATOR`,
+  `NEXT_PUBLIC_TALLY_OPERATOR_DESCRIPTION`, `NEXT_PUBLIC_TALLY_OPERATOR_STATE`,
+  `NEXT_PUBLIC_TALLY_OPERATOR_COUNTRY`, `NEXT_PUBLIC_TALLY_CONTACT_EMAIL`. Left empty,
+  the pages use neutral wording and name no contact.
 - Email and push: `RESEND_API_KEY`, `EMAIL_FROM`, `NEXT_PUBLIC_VAPID_PUBLIC_KEY`,
   `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`.
 - Cron and agent tuning: `CRON_SECRET`, plus the optional `TALLY_SYNC_INTERVAL_SECONDS`
@@ -207,12 +268,11 @@ suffixes (`-xhigh/-high/-medium/-low`), context tags (`[1m]`, `-900k`) and `:fre
 local quantisation and build tags (`Q4_K_XL`, `oQ6e`, `MLX-4bit`, `nvfp4`, `GSQ-RCO`,
 `Sushi`, `REAP`, `splash`, `coder`, `pi-adapted`) onto the base model; and resolves local
 aliases (`qwen35b`, `lfm2.5-24b-a2b`, the Nemotron sizes, the ornith base, swift builds).
-The database currently holds 89 distinct model names.
 
 Pricing is the LiteLLM table plus CodexBar fallbacks, refreshed with
 `agent/scripts/update-pricing.sh` (or `make pricing` in `agent/`), which writes
 `agent/internal/pricing/pricing.json` and copies it to `web/public/pricing.json` for
-`GET /api/pricing`. Current version `2026.12.12-da11d381`, 3,806 models. Agents embed that
+`GET /api/pricing`. Agents embed that
 table as their starting point and then keep it current themselves: every sync checks the
 LiteLLM price list (a conditional request, at most once an hour), rebuilds the table with
 the same code the generator uses and saves it as `pricing-live.json` in the state dir. No
@@ -232,21 +292,40 @@ a reinstall, another machine) reproduces the cost it already has. See SPEC.md §
 The agent uses semantic versioning. [`agent/VERSION`](agent/VERSION) is the single source
 of truth.
 
-- Enable the repo hooks once per clone with `git config core.hooksPath .githooks`. After
-  that, any commit that changes shipped agent code bumps the **patch** version and signs
-  the release (`scripts/sign-release.sh`): it builds the staged agent for every platform
-  and signs the binaries' hashes into `agent/release/release.txt{,.sig}` with the key at
-  `~/.config/tally-release/signing.key`. That key never leaves the maintainer's machine —
-  back it up. `TALLY_NO_RELEASE=1 git commit …` commits agent code without releasing it.
+- **Building.** `pnpm build:agent` reproducibly cross-compiles the agent for darwin and
+  linux on amd64 and arm64 and writes the tarballs, `checksums.txt` and `version.txt`
+  under `web/public/downloads/`, where `/install.sh` picks them up. The binaries default
+  to the server from `scripts/default-server.sh`: `TALLY_DEFAULT_SERVER` if set, else the
+  one in your private `.deploy/deploy.env`, else `NEXT_PUBLIC_APP_URL` from
+  `web/.env.local`.
+- **Signed updates.** Installed agents only update themselves to a release whose manifest
+  is signed by a key compiled into them. The key in this repo belongs to the upstream
+  maintainer, so on your own install agents will not self-update until you use your own:
+
+  ```sh
+  cd agent
+  go run ./scripts/releasesign keygen -key ~/.config/tally-release/signing.key   # prints the public key
+  ```
+
+  Put the printed public key in `PublicKeys` in `agent/internal/release/release.go` and in
+  `RELEASE_PUBLIC_KEYS` in `web/src/lib/release-keys.ts`, then enable the repo hooks with
+  `git config core.hooksPath .githooks`. From then on any commit that changes shipped
+  agent code bumps the **patch** version and signs the release
+  (`scripts/sign-release.sh`) into `agent/release/release.txt{,.sig}`. The key never
+  leaves your machine; back it up. `TALLY_NO_RELEASE=1 git commit …` commits agent code
+  without releasing it. `pnpm build:agent` publishes `release.txt{,.sig}` only when its
+  binaries match the signed manifest byte for byte, and agents pick a signed release up
+  within a day.
+- **Without a signing key** everything still works: re-run the installer on a machine to
+  move it to a newer build.
 - Bump by hand for bigger releases: `scripts/bump-version.sh minor` or
   `scripts/bump-version.sh major`.
-- Build and run everything locally: `pnpm build:agent` (reproducibly cross-compiles the
-  agent for darwin and linux on amd64 and arm64 with a pinned, checksum-verified Go
-  toolchain) publishes the tarballs, `checksums.txt` and `version.txt` under
-  `web/public/downloads/`; `pnpm build && pnpm start` serves them. It publishes
-  `release.txt{,.sig}` only if its binaries match the signed manifest byte for byte.
-- Installed agents pick up a signed release within a day; unsigned builds are never
-  pushed to them.
+
+### Your own deployment notes
+
+Keep anything specific to your install (hostnames, the URL agents should default to, SSH
+and deploy runbooks) in a `.deploy/` folder at the repo root. It is gitignored, so it
+never ends up in a commit or a fork. Start from [`deploy.env.example`](deploy.env.example).
 
 ### Repo layout
 
@@ -257,11 +336,11 @@ agent/          Go agent: cmd/tally, internal/{cli,runtime,providers,service,upl
 web/            Next.js app: src/app (pages + /api), src/db (Drizzle schema), drizzle/ (migrations)
   src/lib/server/  owner lookup (session.ts), ingest, alerts, push
   src/lib/model-name.mjs  model canonicalisation used on ingest
-  scripts/      restore-dump.mjs, normalize-models.mjs, backfill-pricing.mjs, build-agent.sh
-scripts/        repo tooling (version bump, release signing)
+  scripts/      normalize-models.mjs, backfill-pricing.mjs, seed-demo.mjs, build-agent.sh
+scripts/        repo tooling (version bump, release signing, default server)
 .githooks/      pre-commit (agent version bump + release signing)
 SPEC.md         shared contract between agent and web
-references/     read-only reference material (not deployed)
+deploy.env.example   template for your private, gitignored .deploy/ folder
 ```
 
 ## Security
@@ -277,13 +356,11 @@ references/     read-only reference material (not deployed)
   against the public key compiled into the agent, and only talk to an https server
   (plain http is allowed for localhost only).
 
-Please report vulnerabilities to security@example.com.
+Found a vulnerability? Please report it privately through the repository's
+[security advisories](https://github.com/arnavprabhu/Tally/security/advisories/new)
+rather than a public issue. See [SECURITY.md](SECURITY.md).
 
-## Legal
+## License
 
-[Privacy](https://tally.example.com/privacy) ·
-[Terms](https://tally.example.com/terms) ·
-[Cookies](https://tally.example.com/cookies) ·
-[Open-source notices](https://tally.example.com/open-source) (also `tally licenses`)
-
-© Arnav Prabhu. All rights reserved.
+[MIT](LICENSE). Third-party notices ship with the agent (`tally licenses`) and are served
+by every install at `/open-source`.

@@ -1,6 +1,12 @@
 references/
 .DS_Store
 
+# Private deployment notes and settings for your own install (see deploy.env.example).
+.deploy/
+# Local agent/tooling scratch and build output.
+/.agents/
+agent/bin/
+
 .secrets/
 node_modules/
 .env*

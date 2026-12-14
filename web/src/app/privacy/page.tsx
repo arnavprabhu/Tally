@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { pageSeo } from "@/lib/seo";
 import Link from "next/link";
-import { LegalPage, List, H3, Mail, Section, Table } from "@/components/legal";
+import { ContactBlock, LegalPage, List, H3, Mail, Section, Table } from "@/components/legal";
 import { LEGAL } from "@/lib/legal";
 
 const TITLE = "Privacy Policy";
@@ -63,7 +63,8 @@ export default function PrivacyPage() {
     >
       <Section id="who" n={++n} title="Who we are">
         <p>
-          Tally is operated by <strong>{LEGAL.operator}</strong>, {LEGAL.operatorDescription} (&ldquo;Tally&rdquo;,
+          Tally is operated by <strong>{LEGAL.operatorName || "whoever runs this self-hosted install"}</strong>
+          {LEGAL.operatorName ? `, ${LEGAL.operatorDescription}` : ""} (&ldquo;Tally&rdquo;,
           &ldquo;we&rdquo;, &ldquo;us&rdquo;). We decide how and why your personal information is processed, which
           makes us the &ldquo;controller&rdquo; under the EU and UK General Data Protection Regulation (GDPR) and the
           &ldquo;controller&rdquo; or &ldquo;business&rdquo; under US state privacy laws, where those laws apply.
@@ -423,13 +424,7 @@ export default function PrivacyPage() {
       </Section>
 
       <Section id="contact" n={++n} title="Contact">
-        <p>
-          {LEGAL.operator}
-          <br />
-          {LEGAL.state}, {LEGAL.country}
-          <br />
-          Email: <Mail />
-        </p>
+        <ContactBlock />
       </Section>
     </LegalPage>
   );

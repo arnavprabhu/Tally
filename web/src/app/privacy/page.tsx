@@ -331,11 +331,7 @@ export default function PrivacyPage() {
         <p>
           If we decline your request, you can appeal by replying to our decision with the word &ldquo;Appeal&rdquo;.
           We will answer within 60 days and explain our reasons. If your appeal is denied, you may contact your state
-          attorney general (for example:{" "}
-          <a href="https://www.texasattorneygeneral.gov/consumer-protection/file-consumer-complaint" className="link">
-            texasattorneygeneral.gov
-          </a>
-          ).
+          attorney general.
         </p>
         <H3>Complaints (EEA, UK, Switzerland)</H3>
         <p>

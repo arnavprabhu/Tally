@@ -27,10 +27,8 @@ else
   git -C "$root" ls-files -z -- agent | git -C "$root" checkout-index -z --stdin --prefix="$tmp/src/"
   src="$tmp/src"
 fi
-# The staged source is built from a bare export, which has no private deploy file or
-# web/.env.local next to it: resolve the default server from the real checkout.
-TALLY_DEFAULT_SERVER=$(sh "$root/scripts/default-server.sh")
-export TALLY_DEFAULT_SERVER
+# A signed release is always the stock build, so every install can reproduce it.
+unset TALLY_DEFAULT_SERVER EXTRA_LDFLAGS TARGETS VERSION
 OUT="$tmp/out" SIGN_KEY="$key" RELEASE_DIR="$root/agent/release" sh "$src/agent/scripts/build-release.sh" >"$tmp/log" 2>&1 || {
   cat "$tmp/log" >&2
   exit 1

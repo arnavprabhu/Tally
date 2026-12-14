@@ -263,3 +263,40 @@ func TestUntilNextSlotAlignsMachines(t *testing.T) {
 		t.Errorf("5m interval: wait %v", d)
 	}
 }
+
+func TestServerCommand(t *testing.T) {
+	t.Setenv("TALLY_CONFIG_DIR", t.TempDir())
+	t.Setenv("TALLY_STATE_DIR", t.TempDir())
+	t.Setenv("TALLY_SERVER", "")
+	t.Setenv("TALLY_TOKEN", "")
+
+	// Nothing set: the build default.
+	if out, _, code := run(t, "", "server"); code != 0 || strings.TrimSpace(out) != "http://127.0.0.1:1" {
+		t.Fatalf("server = %q (code %d)", out, code)
+	}
+	// Plain http is only for loopback hosts; nothing is saved for a refused URL.
+	if _, _, code := run(t, "", "server", "http://tally.example.com"); code == 0 {
+		t.Fatal("plain http to a remote host was accepted")
+	}
+	if _, _, code := run(t, "", "server", "https://tally.example.com/"); code != 0 {
+		t.Fatal("setting the server failed")
+	}
+	if out, _, _ := run(t, "", "server"); strings.TrimSpace(out) != "https://tally.example.com" {
+		t.Fatalf("server after set = %q", out)
+	}
+	// A linked machine keeps its server until it logs out.
+	cfg, err := config.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.Token = "tly_test"
+	if err := cfg.Save(); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, code := run(t, "", "server", "https://other.example.com"); code == 0 {
+		t.Fatal("a linked machine was moved to another server")
+	}
+	if _, _, code := run(t, "", "server", "https://tally.example.com"); code != 0 {
+		t.Fatal("re-setting the same server on a linked machine failed")
+	}
+}

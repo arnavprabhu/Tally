@@ -166,6 +166,12 @@ mv -f "$dir/tally.new" "$dir/tally"
 say ""
 say "Installed: $dir/tally ($("$dir/tally" version 2>/dev/null))"
 
+# Tell a machine that is not linked yet which server it belongs to, so a plain
+# \`tally login\` goes to this install. (Agents before 0.3.17 have no \`server\` command.)
+if "$dir/tally" status 2>/dev/null | grep -q "not logged in"; then
+  "$dir/tally" server "$TALLY_SERVER" >/dev/null 2>&1 || true
+fi
+
 # Called by \`tally update\` / the daemon's self-update: they restart the service themselves.
 if [ -n "\${TALLY_SKIP_SERVICE:-}\${TALLY_NO_SERVICE:-}" ]; then
   exit 0

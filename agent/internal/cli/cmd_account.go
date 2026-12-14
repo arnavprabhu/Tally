@@ -152,6 +152,44 @@ func short(id string) string {
 	return id
 }
 
+// cmdServer prints the server this machine uses, or remembers one for the next
+// `tally login`. The installer calls it with the URL it was downloaded from, so a plain
+// `tally login` reaches the right install without the binary having a server built in.
+func cmdServer(b Build, args []string) error {
+	fs := newFlags("server")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	cfg, err := loadConfig()
+	if err != nil {
+		return err
+	}
+	current := cfg.ServerURL(b.DefaultServer)
+	if fs.NArg() == 0 {
+		fmt.Fprintln(stdout, current)
+		return nil
+	}
+	if fs.NArg() > 1 {
+		return usageErr("usage: tally server [URL]")
+	}
+	srv := strings.TrimRight(fs.Arg(0), "/")
+	if err := config.CheckServerURL(srv); err != nil {
+		return err
+	}
+	if cfg.Token != "" && srv != current {
+		return fmt.Errorf("this machine is linked to %s; run `tally logout` first, then `tally login --server %s`", current, srv)
+	}
+	cfg.Server = srv
+	if srv == b.DefaultServer {
+		cfg.Server = "" // follow the build default
+	}
+	if err := cfg.Save(); err != nil {
+		return err
+	}
+	fmt.Fprintf(stdout, "server set to %s\n", srv)
+	return nil
+}
+
 func cmdLogout(b Build, args []string) error {
 	fs := newFlags("logout")
 	if err := fs.Parse(args); err != nil {

@@ -37,6 +37,7 @@ const usage = `tally — AI usage & cost tracker agent
 usage: tally <command> [flags]
 
   login [--server URL]          connect this machine to your Tally account
+  server [URL]                  show, or set before login, the Tally server this machine uses
   logout                        forget the device token
   status                        server, device, last sync, detected providers
   sync [--dry-run] [--provider id] [--json] [--full]
@@ -79,6 +80,8 @@ func Main(args []string, b Build) int {
 		err = cmdLogin(b, rest)
 	case "logout":
 		err = cmdLogout(b, rest)
+	case "server":
+		err = cmdServer(b, rest)
 	case "status":
 		err = cmdStatus(b, rest)
 	case "sync":

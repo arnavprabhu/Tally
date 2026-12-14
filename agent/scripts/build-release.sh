@@ -6,7 +6,6 @@
 #   release.txt + release.txt.sig, the only thing installed agents update from.
 #
 #   scripts/build-release.sh                       # version from agent/VERSION
-#   VERSION=1.2.3 TALLY_DEFAULT_SERVER=https://tally.example.com scripts/build-release.sh
 #   SIGN_KEY=~/.config/tally-release/signing.key scripts/build-release.sh   # maintainer: sign
 #     (normally via scripts/sign-release.sh / the pre-commit hook, never on the server)
 #
@@ -21,13 +20,11 @@ case "$VERSION" in
   [0-9]*.[0-9]*.[0-9]*) ;;
   *) echo "build-release: VERSION must be MAJOR.MINOR.PATCH, got '$VERSION'" >&2; exit 1 ;;
 esac
-# Default server baked into the binaries: $TALLY_DEFAULT_SERVER, else what the repo's
-# scripts/default-server.sh resolves (private deploy file, then the web app's URL).
-SERVER="${TALLY_DEFAULT_SERVER:-}"
-if [ -z "$SERVER" ] && [ -f "$AGENT_DIR/../scripts/default-server.sh" ]; then
-  SERVER=$(sh "$AGENT_DIR/../scripts/default-server.sh")
-fi
-SERVER="${SERVER:-http://localhost:3000}"
+# The fallback server compiled into the binaries. Leave it alone: every install builds
+# the same bytes from the same commit, which is what lets one signed manifest cover all
+# of them. Machines learn their real server from the installer (`tally server URL`).
+# Setting TALLY_DEFAULT_SERVER gives a build that no longer matches the signed release.
+SERVER="${TALLY_DEFAULT_SERVER:-http://localhost:3000}"
 OUT="${OUT:-$AGENT_DIR/../web/public/downloads}"
 RELEASE_DIR="${RELEASE_DIR:-$AGENT_DIR/release}"
 TARGETS="${TARGETS:-darwin/arm64 darwin/amd64 linux/amd64 linux/arm64}"

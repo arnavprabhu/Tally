@@ -11,8 +11,9 @@ import (
 //
 //	-ldflags "-X main.version=0.1.0 -X main.defaultServer=https://tally.example.com"
 //
-// defaultServer is the server `tally login` uses when none is given. Release builds set
-// it to the URL of the install they are built for (scripts/default-server.sh).
+// defaultServer is the fallback when neither $TALLY_SERVER nor the config names a server.
+// Release builds leave it as it is: the installer tells each machine which server it
+// belongs to (`tally server URL`), so one signed build works for every install.
 var (
 	version       = "dev"
 	defaultServer = "http://localhost:3000"

@@ -13,11 +13,6 @@ AGENT_DIR="$WEB_DIR/../agent"
 [ -d "$AGENT_DIR" ] || { echo "build-agent: $AGENT_DIR not found" >&2; exit 1; }
 OUT_DIR="$WEB_DIR/public/downloads"
 
-# The default server baked into the binaries (part of the cache key below).
-if [ -z "${TALLY_DEFAULT_SERVER:-}" ] && [ -f "$WEB_DIR/../scripts/default-server.sh" ]; then
-  TALLY_DEFAULT_SERVER=$(sh "$WEB_DIR/../scripts/default-server.sh")
-  export TALLY_DEFAULT_SERVER
-fi
 
 if command -v sha256sum >/dev/null 2>&1; then SUM="sha256sum"; else SUM="shasum -a 256"; fi
 

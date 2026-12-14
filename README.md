@@ -59,6 +59,20 @@ user unit, launchd, pm2, Docker) and call the daily housekeeping job once a day:
 curl -fsS -H "Authorization: Bearer $CRON_SECRET" http://localhost:3000/api/cron/daily
 ```
 
+**Updating.** Pull, rebuild, restart:
+
+```sh
+cd Tally && git pull
+cd web && pnpm install && pnpm db:migrate && pnpm build:agent && pnpm build
+# then restart `pnpm start` (or your service)
+```
+
+That is all: your agents update themselves from your server within a day (`tally update`
+does it right away). They only accept a release signed by this project's release key, and
+your server only offers one when the binaries it just built match that signed release
+byte for byte. [Watch releases](https://github.com/arnavprabhu/Tally/releases) on GitHub
+to hear about new versions.
+
 ### Want an agent to set it up for you? Copy this prompt
 
 Paste this into a coding agent (Claude Code, Codex, Cursor, …) on the machine that will
@@ -82,6 +96,7 @@ Repo: https://github.com/arnavprabhu/Tally. Read its README.md first and follow 
 4. In web/: pnpm install, pnpm db:migrate, pnpm build:agent, pnpm build. Then start the app
    so that it keeps running after you finish (a systemd user unit on Linux, a launchd
    agent on macOS) and confirm <APP_URL>/api/health returns 200.
+   If a build stops once with a framework upgrade notice, run the same command again.
 5. Install the agent: `curl -fsSL <APP_URL>/install.sh | sh`, then run
    `tally login --server <APP_URL> --no-browser`, show me the approval link and wait
    until I have approved it.
@@ -89,7 +104,8 @@ Repo: https://github.com/arnavprabhu/Tally. Read its README.md first and follow 
 7. Schedule the daily job: once a day, GET <APP_URL>/api/cron/daily with the header
    "Authorization: Bearer <CRON_SECRET>".
 8. Finish with a short summary: the dashboard URL, how the app and the agent are kept
-   running, how to stop or uninstall them, and the install command for my other machines.
+   running, how to update (git pull, rebuild, restart), how to stop or uninstall them,
+   and the install command for my other machines.
 ```
 
 ---
@@ -172,6 +188,7 @@ Account ids are hashed before upload. You can inspect every byte with
 
 ```
 tally login [--server URL]          link this machine (browser device-code flow)
+tally server [URL]                  show, or set before login, the server this machine uses
 tally status                        account, service, last sync, updates, providers
 tally sync [--dry-run] [--full]     collect + upload once (dry-run prints the payload)
 tally providers [enable|disable id] list / toggle providers
@@ -191,12 +208,15 @@ first; `TALLY_YES=1` skips the question, `TALLY_SKIP_SERVICE=1` skips the servic
 - **Before login:** the service starts right away. It waits until you run `tally login`,
   then picks up the change within seconds. It also restarts on its own if it crashes.
 
-**Updates.** Once a day the daemon checks the published release manifest. It only accepts a
-manifest signed with the maintainer's offline release key (the public key is built into the
-agent), then downloads the new binary, checks its SHA-256 against the signed manifest and
-swaps it in place. No downloaded script is ever run, so a compromised server can't push code
-to installed agents. To turn updates off, set `TALLY_AUTO_UPDATE=0` or put
-`"auto_update": false` in `config.json`. To update right away, run `tally update`.
+**Updates.** Once a day the daemon asks its own server for the release manifest. It only
+accepts a manifest signed with the project's offline release key (the public key is built
+into the agent), then downloads the new binary from that server, checks its SHA-256
+against the signed manifest and swaps it in place. No downloaded script is ever run, so a
+compromised server can't push code to installed agents. A self-hosted server gets the
+signed manifest for free: agent builds are reproducible, so `pnpm build:agent` on any
+machine produces the exact binaries the release was signed for. To turn updates off, set
+`TALLY_AUTO_UPDATE=0` or put `"auto_update": false` in `config.json`. To update right
+away, run `tally update`.
 
 **Installer options** (environment variables):
 
@@ -290,42 +310,42 @@ a reinstall, another machine) reproduces the cost it already has. See SPEC.md §
 ### Versioning and releases
 
 The agent uses semantic versioning. [`agent/VERSION`](agent/VERSION) is the single source
-of truth.
+of truth, and each release is tagged `vX.Y.Z`.
 
-- **Building.** `pnpm build:agent` reproducibly cross-compiles the agent for darwin and
-  linux on amd64 and arm64 and writes the tarballs, `checksums.txt` and `version.txt`
-  under `web/public/downloads/`, where `/install.sh` picks them up. The binaries default
-  to the server from `scripts/default-server.sh`: `TALLY_DEFAULT_SERVER` if set, else the
-  one in your private `.deploy/deploy.env`, else `NEXT_PUBLIC_APP_URL` from
-  `web/.env.local`.
-- **Signed updates.** Installed agents only update themselves to a release whose manifest
-  is signed by a key compiled into them. The key in this repo belongs to the upstream
-  maintainer, so on your own install agents will not self-update until you use your own:
+- **One build for every install.** `pnpm build:agent` cross-compiles the agent for darwin
+  and linux on amd64 and arm64 with a pinned, checksum-verified Go toolchain and writes
+  the tarballs, `checksums.txt` and `version.txt` under `web/public/downloads/`, where
+  `/install.sh` picks them up. Nothing about your install is compiled in (the installer
+  tells each machine its server with `tally server URL`), so the same commit gives the
+  same bytes on any host.
+- **Signed releases.** [`agent/release/release.txt`](agent/release/release.txt) lists the
+  SHA-256 of each release binary and is signed with the project's offline ed25519 key.
+  When your build matches it, `pnpm build:agent` publishes `release.txt{,.sig}` next to
+  the downloads; the installer and every agent verify that signature before installing.
+  If you build from a commit that changed agent code without a signed release (or with
+  your own changes), nothing is published and agents simply stay on the version they have.
+- **Cutting a release (maintainers and forks).** Enable the repo hooks once per clone
+  with `git config core.hooksPath .githooks`. Any commit that changes shipped agent code
+  then bumps the **patch** version and signs the release (`scripts/sign-release.sh`) with
+  the key at `~/.config/tally-release/signing.key`. `TALLY_NO_RELEASE=1 git commit …`
+  commits agent code without releasing it; `scripts/bump-version.sh minor|major` bumps
+  further. A fork that changes the agent needs its own key, because agents only trust
+  the keys compiled into them:
 
   ```sh
   cd agent
   go run ./scripts/releasesign keygen -key ~/.config/tally-release/signing.key   # prints the public key
   ```
 
-  Put the printed public key in `PublicKeys` in `agent/internal/release/release.go` and in
-  `RELEASE_PUBLIC_KEYS` in `web/src/lib/release-keys.ts`, then enable the repo hooks with
-  `git config core.hooksPath .githooks`. From then on any commit that changes shipped
-  agent code bumps the **patch** version and signs the release
-  (`scripts/sign-release.sh`) into `agent/release/release.txt{,.sig}`. The key never
-  leaves your machine; back it up. `TALLY_NO_RELEASE=1 git commit …` commits agent code
-  without releasing it. `pnpm build:agent` publishes `release.txt{,.sig}` only when its
-  binaries match the signed manifest byte for byte, and agents pick a signed release up
-  within a day.
-- **Without a signing key** everything still works: re-run the installer on a machine to
-  move it to a newer build.
-- Bump by hand for bigger releases: `scripts/bump-version.sh minor` or
-  `scripts/bump-version.sh major`.
+  Put the printed key in `PublicKeys` in `agent/internal/release/release.go` and in
+  `RELEASE_PUBLIC_KEYS` in `web/src/lib/release-keys.ts`, and reinstall your agents once
+  so they carry it. The key never leaves your machine; back it up.
 
 ### Your own deployment notes
 
-Keep anything specific to your install (hostnames, the URL agents should default to, SSH
-and deploy runbooks) in a `.deploy/` folder at the repo root. It is gitignored, so it
-never ends up in a commit or a fork. Start from [`deploy.env.example`](deploy.env.example).
+Keep anything specific to your install (hostnames, SSH and deploy runbooks) in a
+`.deploy/` folder at the repo root. It is gitignored, so it never ends up in a commit or
+a fork.
 
 ### Repo layout
 
@@ -337,10 +357,9 @@ web/            Next.js app: src/app (pages + /api), src/db (Drizzle schema), dr
   src/lib/server/  owner lookup (session.ts), ingest, alerts, push
   src/lib/model-name.mjs  model canonicalisation used on ingest
   scripts/      normalize-models.mjs, backfill-pricing.mjs, seed-demo.mjs, build-agent.sh
-scripts/        repo tooling (version bump, release signing, default server)
+scripts/        repo tooling (version bump, release signing)
 .githooks/      pre-commit (agent version bump + release signing)
 SPEC.md         shared contract between agent and web
-deploy.env.example   template for your private, gitignored .deploy/ folder
 ```
 
 ## Security
@@ -354,7 +373,8 @@ deploy.env.example   template for your private, gitignored .deploy/ folder
 - **Installs:** the installer checks the tarball against `checksums.txt`.
 - **Updates:** agents only install releases signed with an offline ed25519 key, verified
   against the public key compiled into the agent, and only talk to an https server
-  (plain http is allowed for localhost only).
+  (plain http is allowed for localhost only). Builds are reproducible, so anyone can check
+  that a signed release is exactly what the source produces.
 
 Found a vulnerability? Please report it privately through the repository's
 [security advisories](https://github.com/arnavprabhu/Tally/security/advisories/new)

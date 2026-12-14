@@ -3,19 +3,19 @@
 Go CLI + background daemon that reads local AI-tool logs / vendor usage APIs, buckets usage
 into UTC hours and uploads **numbers only** to the Tally server (see `/SPEC.md`).
 
-The server an agent talks to is `$TALLY_SERVER`, then `server` in its config (set by
-`tally login --server URL`), then the default baked into the binary with
-`-ldflags -X main.defaultServer`. Release builds take that default from
-`../scripts/default-server.sh`: `TALLY_DEFAULT_SERVER`, else your private
-`.deploy/deploy.env`, else the web app's `NEXT_PUBLIC_APP_URL`. The background service is
-a launchd LaunchAgent on macOS and a systemd user unit on Linux.
+The server an agent talks to is `$TALLY_SERVER`, then `server` in its config (set by the
+installer with `tally server URL`, or by `tally login --server URL`), then the fallback
+compiled into the binary (`http://localhost:3000`). Release builds never change that
+fallback, so the same commit builds the same bytes for every install and one signed
+release covers all of them. The background service is a launchd LaunchAgent on macOS and
+a systemd user unit on Linux.
 
 ```
 make build            # bin/tally
 make install          # build + copy to ~/.local/bin/tally
 make test-core        # runtime, cli, pricing, upload, config, cache, state, service tests
 make pricing          # refresh internal/pricing/pricing.json from LiteLLM (+ web/public/pricing.json)
-make release          # cross-compile, version from ./VERSION, default server baked in
+make release          # cross-compile reproducibly, version from ./VERSION
                       # → ../web/public/downloads/tally_<os>_<arch>.tar.gz + checksums.txt + version.txt
 ```
 
@@ -23,6 +23,7 @@ make release          # cross-compile, version from ./VERSION, default server ba
 
 ```
 tally login [--server URL] [--no-browser]   device-code login, saves token (config 0600)
+tally server [URL]                          show, or set before login, the server this machine uses
 tally logout
 tally status
 tally sync [--dry-run] [--provider id[,id]] [--json] [--full] [--verbose]

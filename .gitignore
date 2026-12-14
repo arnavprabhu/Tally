@@ -1,7 +1,7 @@
 references/
 .DS_Store
 
-# Private deployment notes and settings for your own install (see deploy.env.example).
+# Private notes and runbooks for your own install.
 .deploy/
 # Local agent/tooling scratch and build output.
 /.agents/

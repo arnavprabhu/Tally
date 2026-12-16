@@ -88,8 +88,8 @@ automatically on any commit that changes shipped agent code; bump MINOR/MAJOR yo
 
 `internal/pricing/pricing.json` is generated from LiteLLM's model price table plus CodexBar
 fallbacks by `scripts/update-pricing.sh` (or `make pricing`); it also copies the file to
-`web/public/pricing.json` for `GET /api/pricing`. Current version `2026.12.12-da11d381`,
-3,806 models. The generator is a thin wrapper around `pricing.Build`; the hand-curated
+`web/public/pricing.json` for `GET /api/pricing`. Current version `2026.12.16-f0845a2a`,
+3,836 models. The generator is a thin wrapper around `pricing.Build`; the hand-curated
 fallbacks and aliases it layers on top live in `internal/pricing/overrides.json`.
 
 The embedded table is only the starting point. `pricing.Live` (run at the start of every

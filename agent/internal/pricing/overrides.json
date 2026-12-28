@@ -2,10 +2,12 @@
   "_comment": "Hand-curated fallbacks (from references/CodexBar CostUsagePricing.swift). Entries only fill models missing from LiteLLM unless listed in 'force'. USD per token.",
   "force": ["claude-3-haiku", "claude-3-haiku-20240307"],
   "aliases": {
+    "gemini-4-helium": "gemini-helium",
     "gpt-5.6": "gpt-5.6-sol",
     "gpt-reserve": "gpt-5.6-luna",
     "gpt-daybreak-blue-latest": "gpt-5.6-sol",
-    "gpt-daybreak-red-latest": "gpt-5.6-cyber"
+    "gpt-daybreak-red-latest": "gpt-5.6-cyber",
+    "muse-glimmer-1.5-30b": "muse-glimmer-1-5-30b"
   },
   "models": {
     "gpt-5": {"input": 1.25e-6, "output": 1e-5, "cache_read": 1.25e-7},

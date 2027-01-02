@@ -1,7 +1,9 @@
 #!/bin/sh
 # Agent releases. For a commit that changes shipped agent code this hook
-#   1. bumps the patch version (agent/VERSION), so every release is a new MAJOR.MINOR.PATCH;
-#   2. signs the release (scripts/sign-release.sh): builds the staged agent source for
+#   1. checks that CHANGELOG.md has release notes for the version being cut (either
+#      "## vX.Y.Z" or "## Unreleased", which is promoted automatically);
+#   2. bumps the patch version (agent/VERSION), so every release is a new MAJOR.MINOR.PATCH;
+#   3. signs the release (scripts/sign-release.sh): builds the staged agent source for
 #      every platform and signs the binaries' hashes with the maintainer's offline key
 #      (~/.config/tally-release/signing.key), adding agent/release/release.txt{,.sig}.
 # Installed agents only update to a signed release, so a commit that is not signed
@@ -13,12 +15,56 @@ root=$(git rev-parse --show-toplevel)
 changed=$(git diff --cached --name-only --diff-filter=ACMRD -- agent \
   | grep -v -e '^agent/VERSION$' -e '^agent/release/' -e '^agent/scripts/' -e '^agent/docs/' -e '_test\.go$' -e '\.md$' -e '/testdata/' || true)
 [ -n "$changed" ] || exit 0
-# Respect a version already bumped in this commit (manual minor/major bump).
+
+# Compute target version without mutating agent/VERSION yet, so a failed notes check
+# leaves the working tree untouched.
 if git diff --cached --quiet -- agent/VERSION; then
+  cur=$(tr -d ' \n\r' < "$root/agent/VERSION")
+  IFS=. read -r major minor patch <<EOF
+$cur
+EOF
+  target_version="$major.$minor.$((patch + 1))"
+  need_bump=1
+else
+  target_version=$(git show :agent/VERSION | tr -d ' \n\r')
+  need_bump=0
+fi
+
+# Require release notes in CHANGELOG.md when cutting a signed release.
+notes_mode="skip"
+if [ -z "${TALLY_NO_RELEASE:-}" ] && [ -z "${TALLY_NO_NOTES:-}" ]; then
+  if git cat-file -e :CHANGELOG.md 2>/dev/null && \
+     git show :CHANGELOG.md | sh "$root/scripts/release-notes.sh" extract "v$target_version" - >/dev/null 2>&1; then
+    notes_mode="exact"
+  elif git cat-file -e :CHANGELOG.md 2>/dev/null && \
+       git show :CHANGELOG.md | sh "$root/scripts/release-notes.sh" has-unreleased - >/dev/null 2>&1; then
+    if ! git diff --quiet -- CHANGELOG.md; then
+      echo "pre-commit: CHANGELOG.md has unstaged edits; run 'git add CHANGELOG.md' before committing a release" >&2
+      exit 1
+    fi
+    notes_mode="promote"
+  else
+    echo "pre-commit: release v$target_version has no release notes in CHANGELOG.md." >&2
+    echo "Add bullet points under '## Unreleased' (or '## v$target_version — $(date -u +%Y-%m-%d)') in CHANGELOG.md," >&2
+    echo "stage it ('git add CHANGELOG.md'), and commit again." >&2
+    echo "(Set TALLY_NO_NOTES=1 to bypass, or TALLY_NO_RELEASE=1 for a non-release commit.)" >&2
+    exit 1
+  fi
+fi
+
+# Respect a version already bumped in this commit (manual minor/major bump).
+if [ "$need_bump" = "1" ]; then
   sh "$root/scripts/bump-version.sh" patch >/dev/null
   git add "$root/agent/VERSION"
 fi
 version=$(cat "$root/agent/VERSION")
+
+if [ "$notes_mode" = "promote" ]; then
+  sh "$root/scripts/release-notes.sh" promote "$version" "$(date -u +%Y-%m-%d)" "$root/CHANGELOG.md"
+  git add "$root/CHANGELOG.md"
+  echo "pre-commit: promoted CHANGELOG.md Unreleased -> v$version"
+fi
+
 if [ -n "${TALLY_NO_RELEASE:-}" ]; then
   echo "pre-commit: agent version -> $version (TALLY_NO_RELEASE set: not signed, agents won't update to it)"
   exit 0

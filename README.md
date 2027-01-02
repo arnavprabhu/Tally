@@ -335,11 +335,13 @@ of truth, and each release is tagged `vX.Y.Z`.
   If you build from a commit that changed agent code without a signed release (or with
   your own changes), nothing is published and agents simply stay on the version they have.
 - **Cutting a release (maintainers and forks).** Enable the repo hooks once per clone
-  with `git config core.hooksPath .githooks`. Any commit that changes shipped agent code
-  then bumps the **patch** version, signs the release (`scripts/sign-release.sh`) with
+  with `git config core.hooksPath .githooks`. Add release notes under `## Unreleased` in
+  [`CHANGELOG.md`](CHANGELOG.md) and stage it alongside your changes. Any commit that
+  changes shipped agent code then promotes `## Unreleased` to `## vX.Y.Z — YYYY-MM-DD`,
+  bumps the **patch** version, signs the release (`scripts/sign-release.sh`) with
   the key at `~/.config/tally-release/signing.key` and tags it `vX.Y.Z`. Push with
   `git push --follow-tags`: the [release workflow](.github/workflows/release.yml) rebuilds
-  the tag, checks it against the signature and publishes a GitHub release. `TALLY_NO_RELEASE=1 git commit …`
+  the tag, checks it against the signature and publishes a GitHub release with those notes. `TALLY_NO_RELEASE=1 git commit …`
   commits agent code without releasing it; `scripts/bump-version.sh minor|major` bumps
   further. A fork that changes the agent needs its own key, because agents only trust
   the keys compiled into them:

@@ -78,5 +78,10 @@ for (const table of ORDER) {
   console.log(`${table}: ${rows.length} rows`);
 }
 
+// Advance serial sequences past restored explicit IDs so subsequent inserts don't collide.
+await pool.query(
+  `SELECT setval(pg_get_serial_sequence('limit_history', 'id'), COALESCE((SELECT max(id) FROM limit_history), 1), (SELECT EXISTS (SELECT 1 FROM limit_history)))`,
+);
+
 await pool.end();
 console.log(`restored ${dir}`);

@@ -16,6 +16,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-go@v5
         with:
           go-version-file: agent/go.mod
@@ -36,14 +38,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -eu
-          {
-            echo "Agent $GITHUB_REF_NAME, rebuilt from this tag and matched against the signed manifest."
-            echo
-            echo "**Self-hosted servers:** run \`sh scripts/update.sh\` in your checkout and restart the dashboard. Your agents then update themselves from your server."
-            echo
-            echo '```'
-            cat "$RUNNER_TEMP/downloads/release.txt"
-            echo '```'
-          } > "$RUNNER_TEMP/notes.md"
+          sh scripts/release-notes.sh github "$GITHUB_REF_NAME" "$RUNNER_TEMP/downloads/release.txt" \
+            > "$RUNNER_TEMP/notes.md"
           gh release create "$GITHUB_REF_NAME" "$RUNNER_TEMP"/downloads/* \
             --title "Tally $GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/notes.md" --verify-tag

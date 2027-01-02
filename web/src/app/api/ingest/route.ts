@@ -33,7 +33,8 @@ export async function POST(req: Request) {
   try {
     await applyIngest(device.userId, device.id, d);
   } catch (e) {
-    console.error("[ingest] db error", e instanceof Error ? e.message : e);
+    const cause = e instanceof Error && e.cause ? e.cause : null;
+    console.error("[ingest] db error", e instanceof Error ? e.message : e, cause ? { cause } : "");
     return jsonError(500, "ingest failed");
   }
 
